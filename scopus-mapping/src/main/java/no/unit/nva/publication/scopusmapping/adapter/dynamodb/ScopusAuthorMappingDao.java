@@ -12,8 +12,8 @@ import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.Map;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
@@ -35,11 +35,11 @@ record ScopusAuthorMappingDao(
     return of(mapping, CURRENT_SORT_KEY, null);
   }
 
-  /** The immutable copy of a version that a curator's correction wrote. */
+  /** The immutable copy of a version that a curator saved. */
   static ScopusAuthorMappingDao history(
-      ScopusAuthorMapping mapping, ScopusCorrectionContext correctionContext) {
+      ScopusAuthorMapping mapping, ScopusPublicationContext publicationContext) {
     return of(
-        mapping, historySortKey(mapping.version()), HistoryAttributesDao.of(correctionContext));
+        mapping, historySortKey(mapping.version()), HistoryAttributesDao.of(publicationContext));
   }
 
   static ScopusAuthorMappingDao fromItem(Map<String, AttributeValue> item) {
@@ -68,7 +68,7 @@ record ScopusAuthorMappingDao(
 
   ScopusMappingHistoryEntry<ScopusAuthorMapping> toHistoryEntry() {
     return new ScopusMappingHistoryEntry<>(
-        toMapping(), history.toCorrectionContext(), history.candidatesOrEmpty());
+        toMapping(), history.toPublicationContext(), history.candidatesOrEmpty());
   }
 
   private static ScopusAuthorMappingDao of(

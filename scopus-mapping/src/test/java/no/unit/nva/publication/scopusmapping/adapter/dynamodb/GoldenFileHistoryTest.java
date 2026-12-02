@@ -23,10 +23,10 @@ import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.PiaMappingCounts;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingVersion;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -101,7 +101,7 @@ class GoldenFileHistoryTest {
                 List.of(authorCandidate("11111", "3", "2025-01-10T12:00:00.000Z"))),
             new ScopusMappingHistoryEntry<>(
                 CURATOR_CORRECTED_AUTHOR,
-                new ScopusCorrectionContext("2-s2.0-85200000001", 3),
+                new ScopusPublicationContext("2-s2.0-85200000001", 3),
                 emptyList()));
   }
 
@@ -137,10 +137,10 @@ class GoldenFileHistoryTest {
   @Test
   void shouldReplaceDeletedMappingWhenCuratorCorrectsIt() throws ScopusMappingConflictException {
     var savedMapping =
-        service.correctAuthorMapping(
+        service.saveAuthorMapping(
             DELETED_AUTHOR,
             new CristinPersonIdentifier("33333"),
-            new ScopusCorrectionContext("2-s2.0-85200000002", 1),
+            new ScopusPublicationContext("2-s2.0-85200000002", 1),
             "1234567@20754.0.0.0",
             Optional.empty());
 

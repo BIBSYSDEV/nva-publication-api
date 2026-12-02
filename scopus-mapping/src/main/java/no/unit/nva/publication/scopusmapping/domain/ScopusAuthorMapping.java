@@ -43,22 +43,20 @@ public record ScopusAuthorMapping(
   }
 
   /**
-   * The next version of this mapping, as a curator's correction to the given person. It is the
+   * The next version of this mapping, as a curator saves it with the given person. It is the
    * curator's own: not flagged for review, and without the counts from PIA. It keeps what describes
-   * the Scopus author. Correcting to the person the author is already mapped to is a confirmation,
-   * and gives a new version like any other correction. Correcting a deleted mapping brings it back.
+   * the Scopus author. Saving the person the author is already mapped to is a confirmation, and
+   * gives a new version like any other save. Saving over a deleted mapping brings it back.
    */
-  public ScopusAuthorMapping correctedTo(
-      CristinPersonIdentifier correctCristinPersonIdentifier,
-      String username,
-      Instant correctedAt) {
+  public ScopusAuthorMapping nextVersion(
+      CristinPersonIdentifier newCristinPersonIdentifier, String username, Instant savedAt) {
     return new ScopusAuthorMapping(
         scopusAuthorIdentifier,
-        correctCristinPersonIdentifier,
+        newCristinPersonIdentifier,
         scopusName,
         orcid,
         false,
         null,
-        version.nextByCurator(username, correctedAt));
+        version.nextByCurator(username, savedAt));
   }
 }

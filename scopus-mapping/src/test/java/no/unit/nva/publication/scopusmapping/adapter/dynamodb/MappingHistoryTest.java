@@ -28,8 +28,8 @@ import java.util.stream.Stream;
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import nva.commons.logutils.LogRecorder;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,8 +43,8 @@ class MappingHistoryTest {
 
   private static final String CANDIDATES = "candidates";
   private static final String MIGRATED_HISTORY_SORT_KEY = "HISTORY#2026-11-02T08:00:00.000Z#1";
-  private static final ScopusCorrectionContext CORRECTION_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000010", 1);
+  private static final ScopusPublicationContext PUBLICATION_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000010", 1);
 
   @AutoClose private LocalImportCandidatesTable table;
   private ScopusMappingService service;
@@ -56,7 +56,7 @@ class MappingHistoryTest {
   }
 
   @Test
-  void shouldKeepEachVersionUnderItsTimestampAndRevisionWithWhereItWasCorrected() {
+  void shouldKeepEachVersionUnderItsTimestampAndRevisionWithThePublicationItWasSavedFrom() {
     var correction =
         curatorAuthorMapping(SCOPUS_AUTHOR, "1002", MIGRATED_AT.plusSeconds(60), 2, false);
 
@@ -77,8 +77,8 @@ class MappingHistoryTest {
 
     assertThat(service.findAuthorMappingHistory(SCOPUS_AUTHOR))
         .containsExactly(
-            new ScopusMappingHistoryEntry<>(firstVersion, CORRECTION_CONTEXT, emptyList()),
-            new ScopusMappingHistoryEntry<>(secondVersion, CORRECTION_CONTEXT, emptyList()));
+            new ScopusMappingHistoryEntry<>(firstVersion, PUBLICATION_CONTEXT, emptyList()),
+            new ScopusMappingHistoryEntry<>(secondVersion, PUBLICATION_CONTEXT, emptyList()));
   }
 
   @Test
@@ -113,7 +113,7 @@ class MappingHistoryTest {
   }
 
   @Test
-  void shouldReadMigratedAffiliationVersionWithoutCorrectionContext() {
+  void shouldReadMigratedAffiliationVersionWithoutPublicationContext() {
     var institution = "194.0.0.0";
     table.putItem(
         with(
@@ -145,7 +145,7 @@ class MappingHistoryTest {
 
     assertThat(service.findAuthorMappingHistory(SCOPUS_AUTHOR))
         .containsExactly(
-            new ScopusMappingHistoryEntry<>(firstVersion, CORRECTION_CONTEXT, emptyList()));
+            new ScopusMappingHistoryEntry<>(firstVersion, PUBLICATION_CONTEXT, emptyList()));
     assertThat(logRecorder.messages())
         .singleElement()
         .asString()
@@ -180,6 +180,6 @@ class MappingHistoryTest {
   }
 
   private static Map<String, AttributeValue> historyItem(ScopusAuthorMapping mapping) {
-    return ScopusAuthorMappingDao.history(mapping, CORRECTION_CONTEXT).toItem();
+    return ScopusAuthorMappingDao.history(mapping, PUBLICATION_CONTEXT).toItem();
   }
 }

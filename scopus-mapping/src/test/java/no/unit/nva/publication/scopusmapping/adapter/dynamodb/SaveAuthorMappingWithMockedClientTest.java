@@ -15,8 +15,8 @@ import java.time.Clock;
 import java.util.Optional;
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,14 +30,14 @@ import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
 /**
- * Checks how a correction talks to DynamoDB, and covers the races between the read and the write,
- * which the local table can't show.
+ * Checks how a save talks to DynamoDB, and covers the races between the read and the write, which
+ * the local table can't show.
  */
-class CorrectAuthorMappingWithMockedClientTest {
+class SaveAuthorMappingWithMockedClientTest {
 
   private static final CristinPersonIdentifier CRISTIN_PERSON = new CristinPersonIdentifier("1002");
-  private static final ScopusCorrectionContext CORRECTION_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000020", 1);
+  private static final ScopusPublicationContext PUBLICATION_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000020", 1);
 
   private DynamoDbClient client;
   private ScopusMappingService service;
@@ -54,8 +54,8 @@ class CorrectAuthorMappingWithMockedClientTest {
   void shouldReadTheStoredMappingWithConsistentRead() throws ScopusMappingConflictException {
     when(client.getItem(any(GetItemRequest.class))).thenReturn(GetItemResponse.builder().build());
 
-    service.correctAuthorMapping(
-        SCOPUS_AUTHOR, CRISTIN_PERSON, CORRECTION_CONTEXT, CURATOR_USERNAME, Optional.empty());
+    service.saveAuthorMapping(
+        SCOPUS_AUTHOR, CRISTIN_PERSON, PUBLICATION_CONTEXT, CURATOR_USERNAME, Optional.empty());
 
     var requestCaptor = ArgumentCaptor.forClass(GetItemRequest.class);
     verify(client).getItem(requestCaptor.capture());
@@ -72,10 +72,10 @@ class CorrectAuthorMappingWithMockedClientTest {
         .thenThrow(concurrentChange);
 
     assertThatThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR,
                 CRISTIN_PERSON,
-                CORRECTION_CONTEXT,
+                PUBLICATION_CONTEXT,
                 CURATOR_USERNAME,
                 Optional.of(1)))
         .isInstanceOf(ScopusMappingConflictException.class)
@@ -90,10 +90,10 @@ class CorrectAuthorMappingWithMockedClientTest {
     when(client.transactWriteItems(any(TransactWriteItemsRequest.class))).thenThrow(throttled);
 
     assertThatThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR,
                 CRISTIN_PERSON,
-                CORRECTION_CONTEXT,
+                PUBLICATION_CONTEXT,
                 CURATOR_USERNAME,
                 Optional.empty()))
         .isSameAs(throttled);

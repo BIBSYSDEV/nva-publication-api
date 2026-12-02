@@ -26,10 +26,10 @@ import java.util.Optional;
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingVersion;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,19 +38,19 @@ import org.junit.jupiter.params.provider.MethodSource;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
-class CorrectAuthorMappingTest {
+class SaveAuthorMappingTest {
 
   private static final Instant NOW = Instant.parse("2026-11-04T12:00:00.123Z");
   private static final String AUTHOR_PARTITION_KEY = "AUTHOR#SCOPUS#" + SCOPUS_AUTHOR.value();
   private static final CristinPersonIdentifier FIRST_PERSON = new CristinPersonIdentifier("1001");
   private static final CristinPersonIdentifier SECOND_PERSON = new CristinPersonIdentifier("1002");
   private static final CristinPersonIdentifier THIRD_PERSON = new CristinPersonIdentifier("1003");
-  private static final ScopusCorrectionContext FIRST_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000010", 1);
-  private static final ScopusCorrectionContext SECOND_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000011", 2);
-  private static final ScopusCorrectionContext THIRD_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000012", 3);
+  private static final ScopusPublicationContext FIRST_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000010", 1);
+  private static final ScopusPublicationContext SECOND_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000011", 2);
+  private static final ScopusPublicationContext THIRD_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000012", 3);
 
   @AutoClose private LocalImportCandidatesTable table;
   private DynamoDbScopusMappingRepository repository;
@@ -65,7 +65,7 @@ class CorrectAuthorMappingTest {
 
   @Test
   void shouldCreateMappingWhenNoneExists() throws ScopusMappingConflictException {
-    var savedMapping = correct(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
+    var savedMapping = save(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
 
     var expectedMapping = curatorMapping(FIRST_PERSON, 1);
     assertThat(savedMapping).isEqualTo(expectedMapping);
@@ -77,9 +77,9 @@ class CorrectAuthorMappingTest {
 
   @Test
   void shouldReplaceMappingWhenExpectedRevisionMatches() throws ScopusMappingConflictException {
-    correct(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
+    save(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
 
-    var savedMapping = correct(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
+    var savedMapping = save(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
 
     assertThat(savedMapping).isEqualTo(curatorMapping(SECOND_PERSON, 2));
     assertThat(findCurrentMapping()).contains(savedMapping);
@@ -87,9 +87,9 @@ class CorrectAuthorMappingTest {
 
   @Test
   void shouldKeepEveryVersionInTheHistory() throws ScopusMappingConflictException {
-    correct(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
-    correct(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
-    correct(THIRD_PERSON, THIRD_CONTEXT, Optional.of(2));
+    save(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
+    save(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
+    save(THIRD_PERSON, THIRD_CONTEXT, Optional.of(2));
 
     assertThat(service.findAuthorMappingHistory(SCOPUS_AUTHOR))
         .containsExactly(
@@ -104,10 +104,10 @@ class CorrectAuthorMappingTest {
   @Test
   void shouldThrowConflictAndKeepMappingWhenExpectedRevisionIsStale()
       throws ScopusMappingConflictException {
-    correct(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
-    var currentMapping = correct(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
+    save(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
+    var currentMapping = save(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
 
-    assertThatThrownBy(() -> correct(THIRD_PERSON, THIRD_CONTEXT, Optional.of(1)))
+    assertThatThrownBy(() -> save(THIRD_PERSON, THIRD_CONTEXT, Optional.of(1)))
         .isInstanceOf(ScopusMappingConflictException.class)
         .hasMessageContaining(SCOPUS_AUTHOR.value());
     assertThat(findCurrentMapping()).contains(currentMapping);
@@ -117,16 +117,16 @@ class CorrectAuthorMappingTest {
   @Test
   void shouldThrowConflictWhenMappingExistsButCallerExpectsNone()
       throws ScopusMappingConflictException {
-    var currentMapping = correct(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
+    var currentMapping = save(FIRST_PERSON, FIRST_CONTEXT, Optional.empty());
 
-    assertThatThrownBy(() -> correct(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
+    assertThatThrownBy(() -> save(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
         .isInstanceOf(ScopusMappingConflictException.class);
     assertThat(findCurrentMapping()).contains(currentMapping);
   }
 
   @Test
   void shouldThrowConflictWhenCallerExpectsRevisionButNoMappingExists() {
-    assertThatThrownBy(() -> correct(FIRST_PERSON, FIRST_CONTEXT, Optional.of(1)))
+    assertThatThrownBy(() -> save(FIRST_PERSON, FIRST_CONTEXT, Optional.of(1)))
         .isInstanceOf(ScopusMappingConflictException.class);
     assertThat(findCurrentMapping()).isEmpty();
     assertThat(service.findAuthorMappingHistory(SCOPUS_AUTHOR)).isEmpty();
@@ -136,7 +136,7 @@ class CorrectAuthorMappingTest {
   void shouldReplaceDeletedMappingWhenCallerExpectsNone() throws ScopusMappingConflictException {
     putCurrent(curatorAuthorMapping(SCOPUS_AUTHOR, "1001", MIGRATED_AT, 2, true));
 
-    var savedMapping = correct(SECOND_PERSON, SECOND_CONTEXT, Optional.empty());
+    var savedMapping = save(SECOND_PERSON, SECOND_CONTEXT, Optional.empty());
 
     assertThat(savedMapping).isEqualTo(curatorMapping(SECOND_PERSON, 3));
     assertThat(findCurrentMapping()).contains(savedMapping);
@@ -148,7 +148,7 @@ class CorrectAuthorMappingTest {
     var migratedMapping = migratedAuthorMapping(SCOPUS_AUTHOR);
     putCurrent(migratedMapping);
 
-    var savedMapping = correct(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
+    var savedMapping = save(SECOND_PERSON, SECOND_CONTEXT, Optional.of(1));
 
     assertThat(savedMapping)
         .isEqualTo(
@@ -168,7 +168,7 @@ class CorrectAuthorMappingTest {
     var migratedMapping = migratedAuthorMapping(SCOPUS_AUTHOR);
     putCurrent(migratedMapping);
 
-    var confirmedMapping = correct(MIGRATED_PERSON, SECOND_CONTEXT, Optional.of(1));
+    var confirmedMapping = save(MIGRATED_PERSON, SECOND_CONTEXT, Optional.of(1));
 
     assertThat(migratedMapping.needsReview()).isTrue();
     assertThat(confirmedMapping.needsReview()).isFalse();
@@ -186,7 +186,7 @@ class CorrectAuthorMappingTest {
       Map<String, AttributeValue> malformedItem, String expectedReason) {
     table.putItem(malformedItem);
 
-    assertThatThrownBy(() -> correct(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
+    assertThatThrownBy(() -> save(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(AUTHOR_PARTITION_KEY)
         .hasMessageContaining(expectedReason);
@@ -197,7 +197,7 @@ class CorrectAuthorMappingTest {
   void shouldFailNamingTheItemWhenStoredRevisionIsBelowTheFirst() {
     table.putItem(with(migratedAuthorItem(), REVISION, fromN("0")));
 
-    assertThatThrownBy(() -> correct(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
+    assertThatThrownBy(() -> save(SECOND_PERSON, SECOND_CONTEXT, Optional.empty()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(AUTHOR_PARTITION_KEY)
         .hasMessageContaining("revision must be at least 1");
@@ -211,7 +211,7 @@ class CorrectAuthorMappingTest {
     var versionBuiltOnAnOlderRevision = curatorMapping(SECOND_PERSON, 2);
 
     assertThatThrownBy(
-            () -> repository.saveCorrection(versionBuiltOnAnOlderRevision, SECOND_CONTEXT))
+            () -> repository.saveAuthorMapping(versionBuiltOnAnOlderRevision, SECOND_CONTEXT))
         .isInstanceOf(ScopusMappingConflictException.class)
         .hasCauseInstanceOf(TransactionCanceledException.class);
     assertThat(findCurrentMapping()).contains(storedMapping);
@@ -225,7 +225,7 @@ class CorrectAuthorMappingTest {
     var firstVersionOfAnotherCurator = curatorMapping(SECOND_PERSON, 1);
 
     assertThatThrownBy(
-            () -> repository.saveCorrection(firstVersionOfAnotherCurator, SECOND_CONTEXT))
+            () -> repository.saveAuthorMapping(firstVersionOfAnotherCurator, SECOND_CONTEXT))
         .isInstanceOf(ScopusMappingConflictException.class)
         .hasCauseInstanceOf(TransactionCanceledException.class);
     assertThat(findCurrentMapping()).contains(storedMapping);
@@ -236,27 +236,27 @@ class CorrectAuthorMappingTest {
   void shouldRejectNullArguments() {
     assertThatNullPointerException()
         .isThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 null, FIRST_PERSON, FIRST_CONTEXT, CURATOR_USERNAME, Optional.empty()))
         .withMessage("scopusAuthorIdentifier");
     assertThatNullPointerException()
         .isThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR, null, FIRST_CONTEXT, CURATOR_USERNAME, Optional.empty()))
         .withMessage("cristinPersonIdentifier");
     assertThatNullPointerException()
         .isThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR, FIRST_PERSON, null, CURATOR_USERNAME, Optional.empty()))
-        .withMessage("correctionContext");
+        .withMessage("publicationContext");
     assertThatNullPointerException()
         .isThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR, FIRST_PERSON, FIRST_CONTEXT, null, Optional.empty()))
         .withMessage("username");
     assertThatNullPointerException()
         .isThrownBy(() ->
-            service.correctAuthorMapping(
+            service.saveAuthorMapping(
                 SCOPUS_AUTHOR, FIRST_PERSON, FIRST_CONTEXT, CURATOR_USERNAME, null))
         .withMessage("expectedRevision");
     assertThat(service.findAuthorMappingHistory(SCOPUS_AUTHOR)).isEmpty();
@@ -267,13 +267,13 @@ class CorrectAuthorMappingTest {
     return curatorAuthorMapping(SCOPUS_AUTHOR, cristinPerson.value(), NOW, revision, false);
   }
 
-  private ScopusAuthorMapping correct(
+  private ScopusAuthorMapping save(
       CristinPersonIdentifier cristinPerson,
-      ScopusCorrectionContext correctionContext,
+      ScopusPublicationContext publicationContext,
       Optional<Integer> expectedRevision)
       throws ScopusMappingConflictException {
-    return service.correctAuthorMapping(
-        SCOPUS_AUTHOR, cristinPerson, correctionContext, CURATOR_USERNAME, expectedRevision);
+    return service.saveAuthorMapping(
+        SCOPUS_AUTHOR, cristinPerson, publicationContext, CURATOR_USERNAME, expectedRevision);
   }
 
   private Optional<ScopusAuthorMapping> findCurrentMapping() {

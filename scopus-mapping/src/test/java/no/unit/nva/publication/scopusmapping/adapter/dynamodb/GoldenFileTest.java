@@ -18,9 +18,9 @@ import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingVersion;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappings;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,8 +83,8 @@ class GoldenFileTest {
           new PiaMappingCounts(3, 5),
           MIGRATED_VERSION);
   private static final String CORRECTED_AUTHOR_PARTITION_KEY = "AUTHOR#SCOPUS#99999990102";
-  private static final ScopusCorrectionContext CORRECTION_CONTEXT =
-      new ScopusCorrectionContext("2-s2.0-85200000001", 3);
+  private static final ScopusPublicationContext PUBLICATION_CONTEXT =
+      new ScopusPublicationContext("2-s2.0-85200000001", 3);
   private static final ScopusAuthorIdentifier UNKNOWN_AUTHOR =
       new ScopusAuthorIdentifier("99999990999");
   private static final ScopusAffiliationIdentifier UNKNOWN_AFFILIATION =
@@ -142,7 +142,7 @@ class GoldenFileTest {
   @Test
   void shouldWriteHistoryItemOfCorrectionExactlyAsInTheFile() {
     var writtenItem =
-        ScopusAuthorMappingDao.history(CURATOR_CORRECTED_AUTHOR, CORRECTION_CONTEXT).toItem();
+        ScopusAuthorMappingDao.history(CURATOR_CORRECTED_AUTHOR, PUBLICATION_CONTEXT).toItem();
 
     assertThat(writtenItem)
         .isEqualTo(

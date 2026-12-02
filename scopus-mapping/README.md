@@ -6,7 +6,7 @@ It replaces the PIA lookups in the Scopus import ([NP-52064](https://sikt.atlass
 Two modules use it, and they must not depend on each other:
 
 - `scopus-import` reads the mappings when a Scopus record is imported.
-- `publication-rest` saves a curator's correction when an import candidate becomes a publication.
+- `publication-rest` saves a curator's author mapping when an import candidate becomes a publication.
 
 ## Structure
 
@@ -15,7 +15,7 @@ The module is split in three layers under `no.unit.nva.publication.scopusmapping
 | Package            | Contents                                                                   | May depend on                                                                  |
 | ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `domain`           | Identifiers, mappings and their rules, and the repository interface (port) | The JDK only                                                                   |
-| `application`      | The use cases: look up mappings, correct an author mapping, read history   | `domain`                                                                       |
+| `application`      | The use cases: look up mappings, save an author mapping, read history      | `domain`                                                                       |
 | `adapter.dynamodb` | The DynamoDB implementation of the repository, and the stored item format  | `domain`, the AWS SDK, Jackson, nva-commons, slf4j and `publication-constants` |
 
 ## Identifiers and ids
@@ -31,17 +31,18 @@ var repository = new DynamoDbScopusMappingRepository(dynamoDbClient, tableName);
 var service = new ScopusMappingService(repository, Clock.systemUTC());
 
 var mappings = service.findCurrentMappings(scopusAuthorIdentifiers, scopusAffiliationIdentifiers);
-var corrected =
-    service.correctAuthorMapping(
-        scopusAuthorIdentifier, cristinPersonIdentifier, correctionContext, username, expectedRevision);
+var saved =
+    service.saveAuthorMapping(
+        scopusAuthorIdentifier, cristinPersonIdentifier, publicationContext, username, expectedRevision);
 ```
 
 - A deleted mapping counts as no mapping.
-- A correction must name the revision the curator saw, or none when the curator saw no mapping.
-  If the stored mapping has changed, the correction fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
-- A correction of an author whose stored mapping can't be read fails with `IllegalStateException`.
+- A save must name the revision the curator saw, or none when the curator saw no mapping.
+  If the stored mapping has changed, the save fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
+- A new mapping, a changed mapping and a confirmation of the person already mapped are all saved the same way, and each writes a new version that clears `needsReview`.
+  A new mapping is revision 1.
+- A save for an author whose stored mapping can't be read fails with `IllegalStateException`.
   See [How items are read](#how-items-are-read).
-- Correcting to the person an author is already mapped to is a confirmation: it saves a new version like any other correction, which clears `needsReview`.
 
 ## Stored items
 
@@ -75,7 +76,7 @@ The key decides whether an item is an author or an affiliation mapping, and `typ
 | `updatedBy`                    | S      | all                 | The curator's username, or `pia-migration` for the migration                                                        |
 | `revision`                     | N      | all                 | 1 for the first version, then one more per write                                                                    |
 | `deleted`                      | BOOL   | optional            | Only written when true. A deleted `CURRENT` counts as no mapping.                                                   |
-| `scopusPublicationIdentifier`  | S      | optional, `HISTORY` | Written by a curator's correction, together with `sequenceNumber`. Left out on the migrated version and on deletes. |
+| `scopusPublicationIdentifier`  | S      | optional, `HISTORY` | Written by a curator's save, together with `sequenceNumber`. Left out on the migrated version and on deletes.       |
 | `sequenceNumber`               | N      | optional, `HISTORY` | The author's sequence number in that Scopus publication                                                             |
 | `candidates`                   | L of M | optional, `HISTORY` | Every candidate PIA had, only on the migrated version. See [Candidates](#candidates).                               |
 
@@ -100,7 +101,7 @@ The values are read as text, and a nested list or map in a candidate makes the w
 An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format, an institution that isn't top-level, a unit of another institution, or a value that doesn't parse.
 Lookups and history log a malformed item as an error and leave it out: a malformed `CURRENT` item counts as no mapping, and a malformed `HISTORY` item is left out of the history.
 The other identifiers in the same lookup are not affected.
-A correction does not replace a malformed `CURRENT` item.
+A save does not replace a malformed `CURRENT` item.
 It fails with an `IllegalStateException` that names the item, and nothing is saved until the item has been repaired by hand.
 
 ### The golden file is a contract

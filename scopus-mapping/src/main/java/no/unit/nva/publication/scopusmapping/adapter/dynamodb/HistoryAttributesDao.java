@@ -5,27 +5,29 @@ import static java.util.Objects.isNull;
 
 import java.util.List;
 import java.util.Map;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 
 /**
- * The stored attributes that only {@code HISTORY} items have. A curator's correction stores where
- * it was made. The PIA migration stores every candidate PIA had, as a list of maps whose values are
- * strings, numbers or booleans.
+ * The stored attributes that only {@code HISTORY} items have. A curator's save stores the
+ * publication it was made from. The PIA migration stores every candidate PIA had, as a list of maps
+ * whose values are strings, numbers or booleans.
  */
 record HistoryAttributesDao(
     String scopusPublicationIdentifier,
     Integer sequenceNumber,
     List<Map<String, String>> candidates) {
 
-  static HistoryAttributesDao of(ScopusCorrectionContext correctionContext) {
+  static HistoryAttributesDao of(ScopusPublicationContext publicationContext) {
     return new HistoryAttributesDao(
-        correctionContext.scopusPublicationIdentifier(), correctionContext.sequenceNumber(), null);
+        publicationContext.scopusPublicationIdentifier(),
+        publicationContext.sequenceNumber(),
+        null);
   }
 
-  ScopusCorrectionContext toCorrectionContext() {
+  ScopusPublicationContext toPublicationContext() {
     return isNull(scopusPublicationIdentifier)
         ? null
-        : new ScopusCorrectionContext(scopusPublicationIdentifier, sequenceNumber);
+        : new ScopusPublicationContext(scopusPublicationIdentifier, sequenceNumber);
   }
 
   List<Map<String, String>> candidatesOrEmpty() {
