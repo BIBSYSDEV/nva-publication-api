@@ -49,7 +49,9 @@ record MappingAttributesDao(
         : new PiaMappingCounts(mappingCount, totalMappingCount);
   }
 
+  /** A missing {@code updatedAt} is passed on as null, so the version rejects it by name. */
   ScopusMappingVersion toVersion() {
-    return new ScopusMappingVersion(source, Instant.parse(updatedAt), updatedBy, revision, deleted);
+    var updatedAtInstant = isNull(updatedAt) ? null : Instant.parse(updatedAt);
+    return new ScopusMappingVersion(source, updatedAtInstant, updatedBy, revision, deleted);
   }
 }

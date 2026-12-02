@@ -121,6 +121,7 @@ final class ScopusMappingItemFixtures {
             "updatedAt that is not an instant",
             with(authorItem, UPDATED_AT, fromS("today")),
             "today"),
+        malformed("missing updatedAt", without(authorItem, UPDATED_AT), "updatedAt"),
         malformed("missing type", without(authorItem, TYPE), "has type null"),
         malformed(
             "affiliation type on an author key",
