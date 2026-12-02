@@ -98,7 +98,7 @@ It must be stored as a whole number, because writes are conditioned on it.
 `candidates` must be a list of maps whose values are strings, numbers or booleans.
 The values are read as text, and a nested list or map in a candidate makes the whole `HISTORY` item malformed.
 
-An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format, an institution that isn't top-level, a unit of another institution, or a value that doesn't parse.
+An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format, an institution that isn't top-level, a unit of another institution, `scopusPublicationIdentifier` or `sequenceNumber` without the other, or a value that doesn't parse.
 Lookups and history log a malformed item as an error and leave it out: a malformed `CURRENT` item counts as no mapping, and a malformed `HISTORY` item is left out of the history.
 The other identifiers in the same lookup are not affected.
 A save does not replace a malformed `CURRENT` item.

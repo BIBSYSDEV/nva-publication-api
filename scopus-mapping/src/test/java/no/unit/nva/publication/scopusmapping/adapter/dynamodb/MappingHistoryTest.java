@@ -42,6 +42,10 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 class MappingHistoryTest {
 
   private static final String CANDIDATES = "candidates";
+  private static final String SCOPUS_PUBLICATION_IDENTIFIER = "scopusPublicationIdentifier";
+  private static final String SEQUENCE_NUMBER = "sequenceNumber";
+  private static final String PUBLICATION_ATTRIBUTES_STORED_APART =
+      "must both be stored or both be absent";
   private static final String MIGRATED_HISTORY_SORT_KEY = "HISTORY#2026-11-02T08:00:00.000Z#1";
   private static final ScopusPublicationContext PUBLICATION_CONTEXT =
       new ScopusPublicationContext("2-s2.0-85200000010", 1);
@@ -167,6 +171,16 @@ class MappingHistoryTest {
         Arguments.of(
             named("revision stored as a string", with(secondVersion, REVISION, fromS("2"))),
             "revision"),
+        Arguments.of(
+            named(
+                "sequenceNumber without scopusPublicationIdentifier",
+                without(secondVersion, SCOPUS_PUBLICATION_IDENTIFIER)),
+            PUBLICATION_ATTRIBUTES_STORED_APART),
+        Arguments.of(
+            named(
+                "scopusPublicationIdentifier without sequenceNumber",
+                without(secondVersion, SEQUENCE_NUMBER)),
+            PUBLICATION_ATTRIBUTES_STORED_APART),
         Arguments.of(
             named(
                 "candidates that are not a list",

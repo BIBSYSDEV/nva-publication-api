@@ -24,10 +24,20 @@ record HistoryAttributesDao(
         null);
   }
 
+  /**
+   * A curator's save stores both attributes, and the PIA migration neither, so one without the
+   * other is a malformed item.
+   */
   ScopusPublicationContext toPublicationContext() {
-    return isNull(scopusPublicationIdentifier)
-        ? null
-        : new ScopusPublicationContext(scopusPublicationIdentifier, sequenceNumber);
+    if (isNull(scopusPublicationIdentifier) && isNull(sequenceNumber)) {
+      return null;
+    }
+    if (isNull(scopusPublicationIdentifier) || isNull(sequenceNumber)) {
+      throw new IllegalArgumentException(
+          "scopusPublicationIdentifier (%s) and sequenceNumber (%s) must both be stored or both be absent"
+              .formatted(scopusPublicationIdentifier, sequenceNumber));
+    }
+    return new ScopusPublicationContext(scopusPublicationIdentifier, sequenceNumber);
   }
 
   List<Map<String, String>> candidatesOrEmpty() {
