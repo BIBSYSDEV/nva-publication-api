@@ -70,7 +70,7 @@ The key decides whether an item is an author or an affiliation mapping, and `typ
 | `orcid`                        | S      | optional, authors   | Such as `0000-0002-1825-0097`                                                                                       |
 | `mappingCount`                 | N      | optional            | PIA rows that point to the chosen Cristin identifier. Only on the migrated version.                                 |
 | `totalMappingCount`            | N      | optional            | All PIA rows for the Scopus identifier. Only on the migrated version.                                               |
-| `needsReview`                  | BOOL   | optional            | Only written when true                                                                                              |
+| `needsReview`                  | BOOL   | optional            | Only written when true. The migration sets it when PIA had more than one candidate (persons for an author, institutions for an affiliation), and every curator save clears it. |
 | `source`                       | S      | all                 | `PIA_MIGRATION` or `CURATOR`                                                                                        |
 | `updatedAt`                    | S      | all                 | ISO-8601 UTC instant with milliseconds, such as `2026-11-02T08:00:00.000Z`                                          |
 | `updatedBy`                    | S      | all                 | The curator's username, or `pia-migration` for the migration                                                        |
@@ -88,6 +88,13 @@ Each candidate is a map with the Cristin identifiers of that candidate, in the s
 | ------------------ | ---- | ------- | ---------------------------------------------------------------------- |
 | `publicationCount` | N    | all     | PIA rows that point to the candidate                                   |
 | `lastChanged`      | S    | authors | When PIA last changed the candidate, in the same format as `updatedAt` |
+
+### Deletions
+
+Nothing writes a deletion yet.
+The PIA migration leaves out mappings to Cristin persons and organizations that no longer exist, instead of writing them as deleted.
+A later curator API is expected to delete a mapping by writing a new version with `deleted: true`, so the history keeps who deleted it and when, and a rerun of the migration does not bring it back.
+The golden file has a deletion so that both sides already read one the same way.
 
 ### How items are read
 
