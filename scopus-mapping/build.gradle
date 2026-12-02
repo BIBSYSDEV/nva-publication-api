@@ -8,6 +8,8 @@ dependencies {
     implementation(nvaCatalog.aws.sdk2.sdk.core)
     implementation(nvaCatalog.jackson.annotations)
     implementation(nvaCatalog.jackson.databind)
+    implementation(nvaCatalog.resilience4j.core)
+    implementation(nvaCatalog.resilience4j.retry)
     implementation(nvaCatalog.slf4j.api)
     implementation(nvaLibs.core)
     implementation(nvaLibs.json)

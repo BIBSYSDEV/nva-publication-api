@@ -8,6 +8,7 @@ import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappi
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_PARTITION_KEY_NAME;
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_SORT_KEY_NAME;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -52,9 +53,15 @@ public class DynamoDbScopusMappingRepository implements ScopusMappingRepository 
   private final AuthorMappingWriter authorMappingWriter;
 
   public DynamoDbScopusMappingRepository(DynamoDbClient client, String tableName) {
+    this(client, tableName, BatchItemReader.DEFAULT_RETRY_INTERVAL);
+  }
+
+  /** Takes the first wait before asking again for unprocessed keys, so tests can keep it short. */
+  DynamoDbScopusMappingRepository(
+      DynamoDbClient client, String tableName, Duration unprocessedKeysRetryInterval) {
     this.client = client;
     this.tableName = tableName;
-    this.batchItemReader = new BatchItemReader(client, tableName);
+    this.batchItemReader = new BatchItemReader(client, tableName, unprocessedKeysRetryInterval);
     this.authorMappingWriter = new AuthorMappingWriter(client, tableName);
   }
 

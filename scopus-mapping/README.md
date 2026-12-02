@@ -12,11 +12,11 @@ Two modules use it, and they must not depend on each other:
 
 The module is split in three layers under `no.unit.nva.publication.scopusmapping`:
 
-| Package            | Contents                                                                   | May depend on                                                                  |
-| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `domain`           | Identifiers, mappings and their rules, and the repository interface (port) | The JDK only                                                                   |
-| `application`      | The use cases: look up mappings, save an author mapping, read history      | `domain`                                                                       |
-| `adapter.dynamodb` | The DynamoDB implementation of the repository, and the stored item format  | `domain`, the AWS SDK, Jackson, nva-commons, slf4j and `publication-constants` |
+| Package            | Contents                                                                   | May depend on                                                                                |
+| ------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `domain`           | Identifiers, mappings and their rules, and the repository interface (port) | The JDK only                                                                                 |
+| `application`      | The use cases: look up mappings, save an author mapping, read history      | `domain`                                                                                     |
+| `adapter.dynamodb` | The DynamoDB implementation of the repository, and the stored item format  | `domain`, the AWS SDK, Jackson, nva-commons, resilience4j, slf4j and `publication-constants` |
 
 ## Identifiers and ids
 
@@ -38,6 +38,8 @@ var saved =
 ```
 
 - A deleted mapping counts as no mapping.
+- A lookup asks again, with exponential backoff, for the keys DynamoDB leaves unprocessed.
+  If some are still unprocessed after five attempts, it fails with `IllegalStateException` instead of reporting those mappings as missing.
 - A save must name the revision the curator saw, or none when the curator saw no mapping.
   If the stored mapping has changed, the save fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
 - A new mapping, a changed mapping and a confirmation of the person already mapped are all saved the same way, and each writes a new version that clears `needsReview`.
