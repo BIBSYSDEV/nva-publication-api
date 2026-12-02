@@ -159,7 +159,7 @@ class GoldenFileHistoryTest {
       String cristinPersonIdentifier, String publicationCount, String lastChanged) {
     return new PiaCandidate(
         Map.of(
-            "cristinPersonIdentifier",
+            "personIdentifier",
             cristinPersonIdentifier,
             PUBLICATION_COUNT,
             publicationCount,
@@ -171,9 +171,9 @@ class GoldenFileHistoryTest {
       String cristinInstitutionIdentifier, String cristinUnitIdentifier, String publicationCount) {
     return new PiaCandidate(
         Map.of(
-            "cristinInstitutionIdentifier",
+            "institutionIdentifier",
             cristinInstitutionIdentifier,
-            "cristinUnitIdentifier",
+            "unitIdentifier",
             cristinUnitIdentifier,
             PUBLICATION_COUNT,
             publicationCount));

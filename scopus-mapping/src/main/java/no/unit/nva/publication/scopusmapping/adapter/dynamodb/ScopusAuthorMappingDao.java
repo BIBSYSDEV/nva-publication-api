@@ -18,13 +18,14 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
  * A stored author mapping item. The PIA migration script writes the same items, so any change here
- * must be made there too (see the golden file described in the module README).
+ * must be made there too (see the golden file described in the module README). The identifier
+ * attributes leave Cristin out of their names on purpose, as the README explains.
  *
  * @param partitionKey {@code AUTHOR#SCOPUS#} followed by the Scopus author identifier
  * @param sortKey {@code CURRENT}, or {@code HISTORY#{updatedAt}#{revision}} for a version in the
  *     history
  * @param type always {@code ScopusAuthorMapping}
- * @param cristinPersonIdentifier the Cristin person, such as {@code 12345}
+ * @param personIdentifier the person, as a Cristin person identifier such as {@code 12345}
  * @param orcid the author's ORCID as seen in Scopus, such as {@code 0000-0002-1825-0097}, or null
  * @param attributes the attributes author and affiliation items have in common, stored flat
  * @param history the attributes only {@code HISTORY} items have, stored flat
@@ -33,7 +34,7 @@ record ScopusAuthorMappingDao(
     @JsonProperty(PRIMARY_KEY_PARTITION_KEY_NAME) String partitionKey,
     @JsonProperty(PRIMARY_KEY_SORT_KEY_NAME) String sortKey,
     String type,
-    String cristinPersonIdentifier,
+    String personIdentifier,
     String orcid,
     @JsonUnwrapped MappingAttributesDao attributes,
     @JsonUnwrapped HistoryAttributesDao history) {
@@ -67,7 +68,7 @@ record ScopusAuthorMappingDao(
     }
     return new ScopusAuthorMapping(
         authorIdentifierOf(partitionKey),
-        new CristinPersonIdentifier(cristinPersonIdentifier),
+        new CristinPersonIdentifier(personIdentifier),
         attributes.scopusName(),
         orcid,
         attributes.needsReview(),

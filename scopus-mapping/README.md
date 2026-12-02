@@ -25,6 +25,10 @@ A Cristin person, Scopus author or Scopus affiliation identifier is a plain numb
 An id is the full, resolvable URI, such as `https://api.nva.unit.no/cristin/organization/194.0.0.0`.
 This module only handles and stores identifiers, because an id can be rebuilt from the identifier in each environment.
 
+The person and organization identifiers are Cristin identifiers, in Cristin's formats.
+The stored attribute names leave Cristin out (`personIdentifier`, `institutionIdentifier` and `unitIdentifier`), because the identifiers are expected to stay the same when NVA takes over persons and organizations from Cristin, and renaming a stored attribute means rewriting every item.
+The Java types keep Cristin in their names, since code is easy to rename later.
+
 ## Using the module
 
 ```java
@@ -66,9 +70,9 @@ The key decides whether an item is an author or an affiliation mapping, and `typ
 | Attribute                      | Type   | On                  | Content                                                                                                             |
 | ------------------------------ | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `type`                         | S      | all                 | `ScopusAuthorMapping` or `ScopusAffiliationMapping`                                                                 |
-| `cristinPersonIdentifier`      | S      | authors             | Such as `12345`. A deleted mapping keeps its last person.                                                           |
-| `cristinInstitutionIdentifier` | S      | affiliations        | The institution as a top-level organization, such as `194.0.0.0`. Never the bare number PIA uses.                   |
-| `cristinUnitIdentifier`        | S      | affiliations        | Always set: the sub-unit, such as `194.63.10.0`, or the institution itself for a mapping at institution level.      |
+| `personIdentifier`             | S      | authors             | Such as `12345`. A deleted mapping keeps its last person.                                                           |
+| `institutionIdentifier`        | S      | affiliations        | The institution as a top-level organization, such as `194.0.0.0`. Never the bare number PIA uses.                   |
+| `unitIdentifier`               | S      | affiliations        | Always set: the sub-unit, such as `194.63.10.0`, or the institution itself for a mapping at institution level.      |
 | `scopusName`                   | S      | optional            | The latest name seen in Scopus                                                                                      |
 | `orcid`                        | S      | optional, authors   | Such as `0000-0002-1825-0097`                                                                                       |
 | `mappingCount`                 | N      | optional            | PIA rows that point to the chosen Cristin identifier. Only on the migrated version.                                 |

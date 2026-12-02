@@ -10,36 +10,35 @@ import org.junit.jupiter.api.Test;
 
 class PiaCandidateTest {
 
-  private static final String CRISTIN_PERSON_IDENTIFIER = "cristinPersonIdentifier";
+  private static final String PERSON_IDENTIFIER = "personIdentifier";
 
   @Test
   void shouldKeepItsOwnCopyOfTheAttributes() {
     var attributes = new HashMap<String, String>();
-    attributes.put(CRISTIN_PERSON_IDENTIFIER, "1001");
+    attributes.put(PERSON_IDENTIFIER, "1001");
     var candidate = new PiaCandidate(attributes);
 
-    attributes.put(CRISTIN_PERSON_IDENTIFIER, "1002");
+    attributes.put(PERSON_IDENTIFIER, "1002");
 
-    assertThat(candidate.attributes())
-        .containsExactlyEntriesOf(Map.of(CRISTIN_PERSON_IDENTIFIER, "1001"));
+    assertThat(candidate.attributes()).containsExactlyEntriesOf(Map.of(PERSON_IDENTIFIER, "1001"));
   }
 
   @Test
   void shouldNotLetTheAttributesBeChanged() {
-    var candidate = new PiaCandidate(Map.of(CRISTIN_PERSON_IDENTIFIER, "1001"));
+    var candidate = new PiaCandidate(Map.of(PERSON_IDENTIFIER, "1001"));
 
-    assertThatThrownBy(() -> candidate.attributes().put(CRISTIN_PERSON_IDENTIFIER, "1002"))
+    assertThatThrownBy(() -> candidate.attributes().put(PERSON_IDENTIFIER, "1002"))
         .isInstanceOf(UnsupportedOperationException.class);
   }
 
   @Test
   void shouldRejectNullValueNamingTheAttribute() {
     var attributes = new HashMap<String, String>();
-    attributes.put(CRISTIN_PERSON_IDENTIFIER, null);
+    attributes.put(PERSON_IDENTIFIER, null);
 
     assertThatNullPointerException()
         .isThrownBy(() -> new PiaCandidate(attributes))
-        .withMessage("PIA candidate attribute " + CRISTIN_PERSON_IDENTIFIER);
+        .withMessage("PIA candidate attribute " + PERSON_IDENTIFIER);
   }
 
   @Test

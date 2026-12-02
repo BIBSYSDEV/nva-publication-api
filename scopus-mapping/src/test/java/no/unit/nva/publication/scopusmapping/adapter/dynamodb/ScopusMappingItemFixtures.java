@@ -26,9 +26,9 @@ final class ScopusMappingItemFixtures {
   static final String TYPE = "type";
   static final String AUTHOR_TYPE = "ScopusAuthorMapping";
   static final String AFFILIATION_TYPE = "ScopusAffiliationMapping";
-  static final String CRISTIN_PERSON_IDENTIFIER = "cristinPersonIdentifier";
-  static final String CRISTIN_INSTITUTION_IDENTIFIER = "cristinInstitutionIdentifier";
-  static final String CRISTIN_UNIT_IDENTIFIER = "cristinUnitIdentifier";
+  static final String PERSON_IDENTIFIER = "personIdentifier";
+  static final String INSTITUTION_IDENTIFIER = "institutionIdentifier";
+  static final String UNIT_IDENTIFIER = "unitIdentifier";
   static final String SOURCE = "source";
   static final String UPDATED_AT = "updatedAt";
   static final String REVISION = "revision";
@@ -52,9 +52,9 @@ final class ScopusMappingItemFixtures {
         fromS("CURRENT"),
         TYPE,
         fromS(AFFILIATION_TYPE),
-        CRISTIN_INSTITUTION_IDENTIFIER,
+        INSTITUTION_IDENTIFIER,
         fromS(cristinInstitutionIdentifier),
-        CRISTIN_UNIT_IDENTIFIER,
+        UNIT_IDENTIFIER,
         fromS(cristinUnitIdentifier),
         SOURCE,
         fromS("PIA_MIGRATION"),
@@ -107,15 +107,12 @@ final class ScopusMappingItemFixtures {
         malformed(
             "unknown source", with(authorItem, SOURCE, fromS("SOMETHING_NEW")), "SOMETHING_NEW"),
         malformed(
-            "missing cristinPersonIdentifier",
-            without(authorItem, CRISTIN_PERSON_IDENTIFIER),
+            "missing personIdentifier",
+            without(authorItem, PERSON_IDENTIFIER),
             "Cristin person identifier"),
         malformed(
-            "cristinPersonIdentifier that is a URI",
-            with(
-                authorItem,
-                CRISTIN_PERSON_IDENTIFIER,
-                fromS("https://api.nva.unit.no/cristin/person/1")),
+            "personIdentifier that is a URI",
+            with(authorItem, PERSON_IDENTIFIER, fromS("https://api.nva.unit.no/cristin/person/1")),
             "Cristin person identifier must be a plain number"),
         malformed(
             "updatedAt that is not an instant",
@@ -134,19 +131,19 @@ final class ScopusMappingItemFixtures {
     return Stream.of(
         malformed(
             "unit of another institution",
-            with(affiliationItem, CRISTIN_UNIT_IDENTIFIER, fromS("185.15.2.10")),
+            with(affiliationItem, UNIT_IDENTIFIER, fromS("185.15.2.10")),
             "185.15.2.10"),
         malformed(
             "institution as the bare number PIA uses",
-            with(affiliationItem, CRISTIN_INSTITUTION_IDENTIFIER, fromS("194")),
+            with(affiliationItem, INSTITUTION_IDENTIFIER, fromS("194")),
             "must be four numbers separated by dots: 194"),
         malformed(
             "institution that is not top-level",
-            with(affiliationItem, CRISTIN_INSTITUTION_IDENTIFIER, fromS("194.63.0.0")),
+            with(affiliationItem, INSTITUTION_IDENTIFIER, fromS("194.63.0.0")),
             "not a top-level organization"),
         malformed(
             "missing unit",
-            without(affiliationItem, CRISTIN_UNIT_IDENTIFIER),
+            without(affiliationItem, UNIT_IDENTIFIER),
             "Cristin organization identifier"),
         malformed(
             "author type on an affiliation key",

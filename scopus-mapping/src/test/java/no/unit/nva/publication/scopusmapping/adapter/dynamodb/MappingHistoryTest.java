@@ -7,7 +7,7 @@ import static no.unit.nva.publication.scopusmapping.ScopusMappingFixtures.SCOPUS
 import static no.unit.nva.publication.scopusmapping.ScopusMappingFixtures.curatorAuthorMapping;
 import static no.unit.nva.publication.scopusmapping.ScopusMappingFixtures.migratedAffiliationMapping;
 import static no.unit.nva.publication.scopusmapping.ScopusMappingFixtures.migratedAuthorMapping;
-import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingItemFixtures.CRISTIN_PERSON_IDENTIFIER;
+import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingItemFixtures.PERSON_IDENTIFIER;
 import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingItemFixtures.REVISION;
 import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingItemFixtures.migratedAffiliationItem;
 import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingItemFixtures.with;
@@ -92,7 +92,7 @@ class MappingHistoryTest {
     var candidate =
         fromM(
             Map.of(
-                CRISTIN_PERSON_IDENTIFIER,
+                PERSON_IDENTIFIER,
                 fromS("1001"),
                 "publicationCount",
                 fromN("4"),
@@ -111,7 +111,7 @@ class MappingHistoryTest {
             List.of(
                 new PiaCandidate(
                     Map.of(
-                        CRISTIN_PERSON_IDENTIFIER,
+                        PERSON_IDENTIFIER,
                         "1001",
                         "publicationCount",
                         "4",
@@ -165,12 +165,10 @@ class MappingHistoryTest {
         historyItem(
             curatorAuthorMapping(SCOPUS_AUTHOR, "1002", MIGRATED_AT.plusSeconds(60), 2, false));
     var candidateWithNestedList = fromM(Map.of("nested", fromL(List.of(fromS("value")))));
-    var candidateWithNullValue = fromM(Map.of(CRISTIN_PERSON_IDENTIFIER, fromNul(true)));
+    var candidateWithNullValue = fromM(Map.of(PERSON_IDENTIFIER, fromNul(true)));
     return Stream.of(
         Arguments.of(
-            named(
-                "missing cristinPersonIdentifier",
-                without(secondVersion, CRISTIN_PERSON_IDENTIFIER)),
+            named("missing personIdentifier", without(secondVersion, PERSON_IDENTIFIER)),
             "Cristin person identifier"),
         Arguments.of(
             named("revision stored as a string", with(secondVersion, REVISION, fromS("2"))),
@@ -199,7 +197,7 @@ class MappingHistoryTest {
             named(
                 "candidate with a NULL value",
                 with(secondVersion, CANDIDATES, fromL(List.of(candidateWithNullValue)))),
-            "PIA candidate attribute " + CRISTIN_PERSON_IDENTIFIER));
+            "PIA candidate attribute " + PERSON_IDENTIFIER));
   }
 
   private static Map<String, AttributeValue> historyItem(ScopusAuthorMapping mapping) {
