@@ -35,7 +35,8 @@ record HistoryAttributesDao(
     }
     if (isNull(scopusPublicationIdentifier) || isNull(sequenceNumber)) {
       throw new IllegalArgumentException(
-          "scopusPublicationIdentifier (%s) and sequenceNumber (%s) must both be stored or both be absent"
+          ("scopusPublicationIdentifier (%s) and sequenceNumber (%s) "
+                  + "must both be stored or both be absent")
               .formatted(scopusPublicationIdentifier, sequenceNumber));
     }
     return new ScopusPublicationContext(scopusPublicationIdentifier, sequenceNumber);

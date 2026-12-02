@@ -86,7 +86,8 @@ final class AuthorMappingWriter {
     } catch (TransactionCanceledException exception) {
       if (isCancelledByConcurrentChange(exception)) {
         throw new ScopusMappingConflictException(
-            "Scopus author mapping %s changed while revision %d was being written"
+            ("Scopus author mapping %s changed, or another write to it was in progress, "
+                    + "while revision %d was being written")
                 .formatted(newVersion.scopusAuthorIdentifier().value(), newRevision),
             exception);
       }
