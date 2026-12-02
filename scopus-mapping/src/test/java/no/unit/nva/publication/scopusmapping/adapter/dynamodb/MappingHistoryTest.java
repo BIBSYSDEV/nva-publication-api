@@ -63,10 +63,10 @@ class MappingHistoryTest {
 
   @Test
   void shouldKeepEachVersionUnderItsTimestampAndRevisionWithThePublicationItWasSavedFrom() {
-    var correction =
+    var curatorVersion =
         curatorAuthorMapping(SCOPUS_AUTHOR, "1002", MIGRATED_AT.plusSeconds(60), 2, false);
 
-    assertThat(historyItem(correction))
+    assertThat(historyItem(curatorVersion))
         .containsEntry(PRIMARY_KEY_SORT_KEY_NAME, fromS("HISTORY#2026-11-02T08:01:00.000Z#2"))
         .containsEntry("scopusPublicationIdentifier", fromS("2-s2.0-85200000010"))
         .containsEntry("sequenceNumber", fromN("1"))

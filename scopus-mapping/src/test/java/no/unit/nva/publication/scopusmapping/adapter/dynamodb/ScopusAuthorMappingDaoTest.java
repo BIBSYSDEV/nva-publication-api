@@ -33,7 +33,7 @@ class ScopusAuthorMappingDaoTest {
 
   private static final String DELETED = "deleted";
   private static final String UPDATED_AT = "updatedAt";
-  private static final Instant CORRECTED_AT = Instant.parse("2026-11-04T12:00:00Z");
+  private static final Instant SAVED_AT = Instant.parse("2026-11-04T12:00:00Z");
 
   @Test
   void shouldStoreEveryValueOfMigratedMappingAsTopLevelAttribute() {
@@ -143,6 +143,6 @@ class ScopusAuthorMappingDaoTest {
   }
 
   private static ScopusAuthorMapping curatorMapping(boolean deleted) {
-    return curatorAuthorMapping(SCOPUS_AUTHOR, "1002", CORRECTED_AT, 2, deleted);
+    return curatorAuthorMapping(SCOPUS_AUTHOR, "1002", SAVED_AT, 2, deleted);
   }
 }

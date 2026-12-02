@@ -136,7 +136,7 @@ class GoldenFileHistoryTest {
   }
 
   @Test
-  void shouldReplaceDeletedMappingWhenCuratorCorrectsIt() throws ScopusMappingConflictException {
+  void shouldReplaceDeletedMappingWhenCuratorSavesOverIt() throws ScopusMappingConflictException {
     var savedMapping =
         service.saveAuthorMapping(
             DELETED_AUTHOR,
