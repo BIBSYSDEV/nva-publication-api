@@ -3,11 +3,19 @@ package no.unit.nva.publication.scopusmapping.domain;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The mapping of a Scopus affiliation to a Cristin institution and a unit of that institution. The
- * unit is always set: a mapping at institution level has the institution itself as its unit. {@code
- * scopusName} may be null. {@code needsReview} is set by the PIA migration when PIA had candidates
- * in several institutions. {@code piaMappingCounts} is null unless the PIA migration wrote the
- * version.
+ * The mapping of a Scopus affiliation to a Cristin institution and a unit of that institution.
+ *
+ * @param scopusAffiliationIdentifier the Scopus affiliation that is mapped
+ * @param cristinInstitutionIdentifier the institution, as a top-level organization such as {@code
+ *     194.0.0.0}
+ * @param cristinUnitIdentifier the unit of the institution, such as {@code 194.63.10.0}. Always
+ *     set: a mapping at institution level has the institution itself as its unit.
+ * @param scopusName the latest name seen in Scopus for the affiliation, or null
+ * @param needsReview true when a curator should check the mapping. The PIA migration sets it when
+ *     PIA had candidates in more than one institution.
+ * @param piaMappingCounts how well founded the mapping was in PIA, or null unless the PIA migration
+ *     wrote the version
+ * @param version who wrote this version of the mapping, and when
  */
 public record ScopusAffiliationMapping(
     ScopusAffiliationIdentifier scopusAffiliationIdentifier,

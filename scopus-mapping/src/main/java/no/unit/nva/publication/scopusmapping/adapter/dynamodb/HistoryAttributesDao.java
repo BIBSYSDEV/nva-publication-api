@@ -9,9 +9,14 @@ import no.unit.nva.publication.scopusmapping.domain.PiaCandidate;
 import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 
 /**
- * The stored attributes that only {@code HISTORY} items have. A curator's save stores the
- * publication it was made from. The PIA migration stores every candidate PIA had, as a list of maps
- * whose values are strings, numbers or booleans.
+ * The stored attributes that only {@code HISTORY} items have.
+ *
+ * @param scopusPublicationIdentifier the Scopus publication a curator saved the version from.
+ *     Stored together with {@code sequenceNumber}, and absent on the migrated version and on
+ *     deletions.
+ * @param sequenceNumber the author's sequence number in that publication
+ * @param candidates every candidate PIA had, only on the migrated version. Stored as a list of maps
+ *     whose values are strings, numbers or booleans, and read as text.
  */
 record HistoryAttributesDao(
     String scopusPublicationIdentifier,

@@ -13,9 +13,20 @@ import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
- * A stored affiliation mapping item. Only the PIA migration script writes these, so this DAO only
- * reads them. Any change here must be made in the script too (see the golden file described in the
- * module README).
+ * A stored affiliation mapping item. For now, only the PIA migration script writes these, so this
+ * DAO only reads them. Any change here must be made in the script too (see the golden file
+ * described in the module README).
+ *
+ * @param partitionKey {@code AFFILIATION#SCOPUS#} followed by the Scopus affiliation identifier
+ * @param sortKey {@code CURRENT}, or {@code HISTORY#{updatedAt}#{revision}} for a version in the
+ *     history
+ * @param type always {@code ScopusAffiliationMapping}
+ * @param cristinInstitutionIdentifier the institution as a top-level organization, such as {@code
+ *     194.0.0.0}
+ * @param cristinUnitIdentifier the unit, such as {@code 194.63.10.0}, or the institution itself for
+ *     a mapping at institution level
+ * @param attributes the attributes author and affiliation items have in common, stored flat
+ * @param history the attributes only {@code HISTORY} items have, stored flat
  */
 record ScopusAffiliationMappingDao(
     @JsonProperty(PRIMARY_KEY_PARTITION_KEY_NAME) String partitionKey,

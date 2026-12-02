@@ -5,9 +5,11 @@ import static java.util.Objects.requireNonNull;
 import java.util.regex.Pattern;
 
 /**
- * The identifier of an organization in Cristin: four numbers separated by dots, such as {@code
- * 194.63.10.0}. The first number is the institution, and the institution itself is the top level,
- * {@code 194.0.0.0}.
+ * The identifier of an organization in Cristin, such as the unit {@code 194.63.10.0} or its
+ * institution {@code 194.0.0.0}.
+ *
+ * @param value four numbers separated by dots. The first number is the institution, and the
+ *     institution itself is the top level, where the other three numbers are 0.
  */
 public record CristinOrganizationIdentifier(String value) {
 

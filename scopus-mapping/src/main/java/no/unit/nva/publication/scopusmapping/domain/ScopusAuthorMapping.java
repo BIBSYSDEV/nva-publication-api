@@ -5,10 +5,18 @@ import static java.util.Objects.requireNonNull;
 import java.time.Instant;
 
 /**
- * The mapping of a Scopus author to a Cristin person. {@code scopusName} and {@code orcid} describe
- * the Scopus author and may be null. {@code needsReview} is set by the PIA migration when PIA had
- * several candidate persons. {@code piaMappingCounts} is null unless the PIA migration wrote the
- * version.
+ * The mapping of a Scopus author to a Cristin person.
+ *
+ * @param scopusAuthorIdentifier the Scopus author that is mapped
+ * @param cristinPersonIdentifier the Cristin person the author is mapped to. A deleted mapping
+ *     keeps its last person.
+ * @param scopusName the latest name seen in Scopus for the author, or null
+ * @param orcid the author's ORCID as seen in Scopus, such as {@code 0000-0002-1825-0097}, or null
+ * @param needsReview true when a curator should check the mapping. The PIA migration sets it when
+ *     PIA had more than one candidate person, and every save by a curator clears it.
+ * @param piaMappingCounts how well founded the mapping was in PIA, or null unless the PIA migration
+ *     wrote the version
+ * @param version who wrote this version of the mapping, and when
  */
 public record ScopusAuthorMapping(
     ScopusAuthorIdentifier scopusAuthorIdentifier,

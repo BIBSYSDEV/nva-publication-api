@@ -5,9 +5,13 @@ import static java.util.Objects.requireNonNull;
 import java.time.Instant;
 
 /**
- * One written version of a mapping: who wrote it and when. The revision is 1 for the first version
- * and one more for each version after it. A deletion is a version too, written with {@code deleted}
- * set, and a deleted mapping counts as no mapping.
+ * One written version of a mapping: who wrote it and when.
+ *
+ * @param source whether the PIA migration or a curator wrote the version
+ * @param updatedAt when the version was written, to the millisecond
+ * @param updatedBy the curator's username, or {@code pia-migration} for the migration
+ * @param revision 1 for the first version, and one more for each version after it
+ * @param deleted true when the version is a deletion. A deleted mapping counts as no mapping.
  */
 public record ScopusMappingVersion(
     ScopusMappingSource source,
