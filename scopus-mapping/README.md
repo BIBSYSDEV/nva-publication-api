@@ -21,6 +21,7 @@ The module is split in three layers under `no.unit.nva.publication.scopusmapping
 ## Identifiers and ids
 
 An identifier is the plain value, such as `194.0.0.0`.
+A Cristin person, Scopus author or Scopus affiliation identifier is a plain number without leading zeros, so `012345` is malformed rather than a second key for `12345`.
 An id is the full, resolvable URI, such as `https://api.nva.unit.no/cristin/organization/194.0.0.0`.
 This module only handles and stores identifiers, because an id can be rebuilt from the identifier in each environment.
 
@@ -40,7 +41,7 @@ var saved =
 - A save must name the revision the curator saw, or none when the curator saw no mapping.
   If the stored mapping has changed, the save fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
 - A new mapping, a changed mapping and a confirmation of the person already mapped are all saved the same way, and each writes a new version that clears `needsReview`.
-  A new mapping is revision 1.
+  A new mapping is revision 1, and a save over a deleted mapping continues its revisions.
 - A save for an author whose stored mapping can't be read fails with `IllegalStateException`.
   See [How items are read](#how-items-are-read).
 
@@ -70,7 +71,7 @@ The key decides whether an item is an author or an affiliation mapping, and `typ
 | `orcid`                        | S      | optional, authors   | Such as `0000-0002-1825-0097`                                                                                       |
 | `mappingCount`                 | N      | optional            | PIA rows that point to the chosen Cristin identifier. Only on the migrated version.                                 |
 | `totalMappingCount`            | N      | optional            | All PIA rows for the Scopus identifier. Only on the migrated version.                                               |
-| `needsReview`                  | BOOL   | optional            | Only written when true. The migration sets it when PIA had more than one candidate (persons for an author, institutions for an affiliation), and every curator save clears it. |
+| `needsReview`                  | BOOL   | optional            | Only written when true. See [Review flag](#review-flag).                                                            |
 | `source`                       | S      | all                 | `PIA_MIGRATION` or `CURATOR`                                                                                        |
 | `updatedAt`                    | S      | all                 | ISO-8601 UTC instant with milliseconds, such as `2026-11-02T08:00:00.000Z`                                          |
 | `updatedBy`                    | S      | all                 | The curator's username, or `pia-migration` for the migration                                                        |
@@ -89,6 +90,13 @@ Each candidate is a map with the Cristin identifiers of that candidate, in the s
 | `publicationCount` | N    | all     | PIA rows that point to the candidate                                   |
 | `lastChanged`      | S    | authors | When PIA last changed the candidate, in the same format as `updatedAt` |
 
+### Review flag
+
+PIA has no review flag.
+The migration sets `needsReview` when PIA had more than one candidate: persons for an author, or institutions for an affiliation.
+A curator's save of an author mapping clears it.
+Nothing saves affiliation mappings yet, so an affiliation keeps its flag until that exists.
+
 ### Deletions
 
 Nothing writes a deletion yet.
@@ -105,7 +113,7 @@ It must be stored as a whole number, because writes are conditioned on it.
 `candidates` must be a list of maps whose values are strings, numbers or booleans.
 The values are read as text, and a nested list or map in a candidate makes the whole `HISTORY` item malformed.
 
-An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format, an institution that isn't top-level, a unit of another institution, `scopusPublicationIdentifier` or `sequenceNumber` without the other, or a value that doesn't parse.
+An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format (including a number with leading zeros), an institution that isn't top-level, a unit of another institution, `scopusPublicationIdentifier` or `sequenceNumber` without the other, or a value that doesn't parse.
 Lookups and history log a malformed item as an error and leave it out: a malformed `CURRENT` item counts as no mapping, and a malformed `HISTORY` item is left out of the history.
 The other identifiers in the same lookup are not affected.
 A save does not replace a malformed `CURRENT` item.
