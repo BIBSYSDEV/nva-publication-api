@@ -68,7 +68,7 @@ record ScopusAuthorMappingDao(
 
   ScopusMappingHistoryEntry<ScopusAuthorMapping> toHistoryEntry() {
     return new ScopusMappingHistoryEntry<>(
-        toMapping(), history.toPublicationContext(), history.candidatesOrEmpty());
+        toMapping(), history.toPublicationContext(), history.toPiaCandidates());
   }
 
   private static ScopusAuthorMappingDao of(

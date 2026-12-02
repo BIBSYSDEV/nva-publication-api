@@ -5,6 +5,7 @@ import static java.util.Objects.isNull;
 
 import java.util.List;
 import java.util.Map;
+import no.unit.nva.publication.scopusmapping.domain.PiaCandidate;
 import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 
 /**
@@ -40,7 +41,7 @@ record HistoryAttributesDao(
     return new ScopusPublicationContext(scopusPublicationIdentifier, sequenceNumber);
   }
 
-  List<Map<String, String>> candidatesOrEmpty() {
-    return isNull(candidates) ? emptyList() : candidates;
+  List<PiaCandidate> toPiaCandidates() {
+    return isNull(candidates) ? emptyList() : candidates.stream().map(PiaCandidate::new).toList();
   }
 }

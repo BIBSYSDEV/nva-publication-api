@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.PiaCandidate;
 import no.unit.nva.publication.scopusmapping.domain.PiaMappingCounts;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
@@ -154,25 +155,27 @@ class GoldenFileHistoryTest {
         .contains(savedMapping);
   }
 
-  private static Map<String, String> authorCandidate(
+  private static PiaCandidate authorCandidate(
       String cristinPersonIdentifier, String publicationCount, String lastChanged) {
-    return Map.of(
-        "cristinPersonIdentifier",
-        cristinPersonIdentifier,
-        PUBLICATION_COUNT,
-        publicationCount,
-        "lastChanged",
-        lastChanged);
+    return new PiaCandidate(
+        Map.of(
+            "cristinPersonIdentifier",
+            cristinPersonIdentifier,
+            PUBLICATION_COUNT,
+            publicationCount,
+            "lastChanged",
+            lastChanged));
   }
 
-  private static Map<String, String> affiliationCandidate(
+  private static PiaCandidate affiliationCandidate(
       String cristinInstitutionIdentifier, String cristinUnitIdentifier, String publicationCount) {
-    return Map.of(
-        "cristinInstitutionIdentifier",
-        cristinInstitutionIdentifier,
-        "cristinUnitIdentifier",
-        cristinUnitIdentifier,
-        PUBLICATION_COUNT,
-        publicationCount);
+    return new PiaCandidate(
+        Map.of(
+            "cristinInstitutionIdentifier",
+            cristinInstitutionIdentifier,
+            "cristinUnitIdentifier",
+            cristinUnitIdentifier,
+            PUBLICATION_COUNT,
+            publicationCount));
   }
 }

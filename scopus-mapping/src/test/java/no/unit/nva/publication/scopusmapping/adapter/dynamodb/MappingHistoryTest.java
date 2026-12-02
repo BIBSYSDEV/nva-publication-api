@@ -19,6 +19,7 @@ import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.from
 import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.fromL;
 import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.fromM;
 import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.fromN;
+import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.fromNul;
 import static software.amazon.awssdk.services.dynamodb.model.AttributeValue.fromS;
 
 import java.time.Clock;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
+import no.unit.nva.publication.scopusmapping.domain.PiaCandidate;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
@@ -107,13 +109,14 @@ class MappingHistoryTest {
         .extracting(ScopusMappingHistoryEntry::candidates)
         .isEqualTo(
             List.of(
-                Map.of(
-                    CRISTIN_PERSON_IDENTIFIER,
-                    "1001",
-                    "publicationCount",
-                    "4",
-                    "stillActive",
-                    "true")));
+                new PiaCandidate(
+                    Map.of(
+                        CRISTIN_PERSON_IDENTIFIER,
+                        "1001",
+                        "publicationCount",
+                        "4",
+                        "stillActive",
+                        "true"))));
   }
 
   @Test
@@ -162,6 +165,7 @@ class MappingHistoryTest {
         historyItem(
             curatorAuthorMapping(SCOPUS_AUTHOR, "1002", MIGRATED_AT.plusSeconds(60), 2, false));
     var candidateWithNestedList = fromM(Map.of("nested", fromL(List.of(fromS("value")))));
+    var candidateWithNullValue = fromM(Map.of(CRISTIN_PERSON_IDENTIFIER, fromNul(true)));
     return Stream.of(
         Arguments.of(
             named(
@@ -190,7 +194,12 @@ class MappingHistoryTest {
             named(
                 "candidate with a nested list",
                 with(secondVersion, CANDIDATES, fromL(List.of(candidateWithNestedList)))),
-            "Cannot deserialize"));
+            "Cannot deserialize"),
+        Arguments.of(
+            named(
+                "candidate with a NULL value",
+                with(secondVersion, CANDIDATES, fromL(List.of(candidateWithNullValue)))),
+            "PIA candidate attribute " + CRISTIN_PERSON_IDENTIFIER));
   }
 
   private static Map<String, AttributeValue> historyItem(ScopusAuthorMapping mapping) {

@@ -50,6 +50,6 @@ record ScopusAffiliationMappingDao(
 
   ScopusMappingHistoryEntry<ScopusAffiliationMapping> toHistoryEntry() {
     return new ScopusMappingHistoryEntry<>(
-        toMapping(), history.toPublicationContext(), history.candidatesOrEmpty());
+        toMapping(), history.toPublicationContext(), history.toPiaCandidates());
   }
 }
