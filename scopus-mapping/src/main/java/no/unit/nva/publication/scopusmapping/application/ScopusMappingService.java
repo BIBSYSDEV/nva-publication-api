@@ -12,11 +12,11 @@ import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingRepository;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappings;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 
 /** The use cases of Scopus mappings. */
 public class ScopusMappingService {
@@ -32,26 +32,26 @@ public class ScopusMappingService {
   }
 
   /**
-   * Maps a Scopus author to a Cristin person, as a curator's correction. The stored mapping must
-   * have {@code expectedRevision}, or, when it is empty, there must be no mapping (a deleted
-   * mapping counts as none). Correcting to the person the author is already mapped to is a
-   * confirmation: it saves a new version like any other correction, which clears the review flag.
+   * Maps a Scopus author to a Cristin person, as a curator saves it: a new mapping, a changed one,
+   * or a confirmation of the person already mapped. The stored mapping must have {@code
+   * expectedRevision}, or, when it is empty, there must be no mapping (a deleted mapping counts as
+   * none). Every save writes a new version, which clears the review flag.
    *
    * @throws ScopusMappingConflictException if the stored mapping does not have the expected
-   *     revision, or changes before the correction is saved
+   *     revision, or changes before the new version is saved
    * @throws IllegalStateException if what is stored for the author can't be read as a mapping. That
-   *     is a fault in the stored data, which has to be repaired before the author can be corrected.
+   *     is a fault in the stored data, which has to be repaired before the author can be saved.
    */
-  public ScopusAuthorMapping correctAuthorMapping(
+  public ScopusAuthorMapping saveAuthorMapping(
       ScopusAuthorIdentifier scopusAuthorIdentifier,
       CristinPersonIdentifier cristinPersonIdentifier,
-      ScopusCorrectionContext correctionContext,
+      ScopusPublicationContext publicationContext,
       String username,
       Optional<Integer> expectedRevision)
       throws ScopusMappingConflictException {
     requireNonNull(scopusAuthorIdentifier, "scopusAuthorIdentifier");
     requireNonNull(cristinPersonIdentifier, "cristinPersonIdentifier");
-    requireNonNull(correctionContext, "correctionContext");
+    requireNonNull(publicationContext, "publicationContext");
     requireNonNull(username, "username");
     requireNonNull(expectedRevision, "expectedRevision");
     var storedMapping = repository.findAuthorMapping(scopusAuthorIdentifier);
@@ -62,14 +62,14 @@ public class ScopusMappingService {
                   scopusAuthorIdentifier.value(),
                   expectedRevision.map(String::valueOf).orElse(NO_EXPECTED_REVISION)));
     }
-    var correctedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    var savedAt = clock.instant().truncatedTo(ChronoUnit.MILLIS);
     var newVersion =
         storedMapping
-            .map(stored -> stored.correctedTo(cristinPersonIdentifier, username, correctedAt))
+            .map(stored -> stored.nextVersion(cristinPersonIdentifier, username, savedAt))
             .orElseGet(() ->
                 ScopusAuthorMapping.createdByCurator(
-                    scopusAuthorIdentifier, cristinPersonIdentifier, username, correctedAt));
-    repository.saveCorrection(newVersion, correctionContext);
+                    scopusAuthorIdentifier, cristinPersonIdentifier, username, savedAt));
+    repository.saveAuthorMapping(newVersion, publicationContext);
     return newVersion;
   }
 

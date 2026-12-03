@@ -5,10 +5,18 @@ import static java.util.Objects.requireNonNull;
 import java.time.Instant;
 
 /**
- * The mapping of a Scopus author to a Cristin person. {@code scopusName} and {@code orcid} describe
- * the Scopus author and may be null. {@code needsReview} is set by the PIA migration when PIA had
- * several candidate persons. {@code piaMappingCounts} is null unless the PIA migration wrote the
- * version.
+ * The mapping of a Scopus author to a Cristin person.
+ *
+ * @param scopusAuthorIdentifier the Scopus author that is mapped
+ * @param cristinPersonIdentifier the Cristin person the author is mapped to. A deleted mapping
+ *     keeps its last person.
+ * @param scopusName the latest name seen in Scopus for the author, or null
+ * @param orcid the author's ORCID as seen in Scopus, such as {@code 0000-0002-1825-0097}, or null
+ * @param needsReview true when a curator should check the mapping. The PIA migration sets it when
+ *     PIA had more than one candidate person, and every save by a curator clears it.
+ * @param piaMappingCounts how well founded the mapping was in PIA, or null unless the PIA migration
+ *     wrote the version
+ * @param version who wrote this version of the mapping, and when
  */
 public record ScopusAuthorMapping(
     ScopusAuthorIdentifier scopusAuthorIdentifier,
@@ -43,22 +51,20 @@ public record ScopusAuthorMapping(
   }
 
   /**
-   * The next version of this mapping, as a curator's correction to the given person. It is the
+   * The next version of this mapping, as a curator saves it with the given person. It is the
    * curator's own: not flagged for review, and without the counts from PIA. It keeps what describes
-   * the Scopus author. Correcting to the person the author is already mapped to is a confirmation,
-   * and gives a new version like any other correction. Correcting a deleted mapping brings it back.
+   * the Scopus author. Saving the person the author is already mapped to is a confirmation, and
+   * gives a new version like any other save. Saving over a deleted mapping brings it back.
    */
-  public ScopusAuthorMapping correctedTo(
-      CristinPersonIdentifier correctCristinPersonIdentifier,
-      String username,
-      Instant correctedAt) {
+  public ScopusAuthorMapping nextVersion(
+      CristinPersonIdentifier newCristinPersonIdentifier, String username, Instant savedAt) {
     return new ScopusAuthorMapping(
         scopusAuthorIdentifier,
-        correctCristinPersonIdentifier,
+        newCristinPersonIdentifier,
         scopusName,
         orcid,
         false,
         null,
-        version.nextByCurator(username, correctedAt));
+        version.nextByCurator(username, savedAt));
   }
 }

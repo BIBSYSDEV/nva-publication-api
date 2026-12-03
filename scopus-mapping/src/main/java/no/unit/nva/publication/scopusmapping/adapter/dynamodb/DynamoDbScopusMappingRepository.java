@@ -8,6 +8,7 @@ import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappi
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_PARTITION_KEY_NAME;
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_SORT_KEY_NAME;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -19,12 +20,12 @@ import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingRepository;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappings;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
@@ -49,13 +50,19 @@ public class DynamoDbScopusMappingRepository implements ScopusMappingRepository 
   private final DynamoDbClient client;
   private final String tableName;
   private final BatchItemReader batchItemReader;
-  private final AuthorMappingCorrectionStore correctionStore;
+  private final AuthorMappingWriter authorMappingWriter;
 
   public DynamoDbScopusMappingRepository(DynamoDbClient client, String tableName) {
+    this(client, tableName, BatchItemReader.DEFAULT_RETRY_INTERVAL);
+  }
+
+  /** Takes the first wait before asking again for unprocessed keys, so tests can keep it short. */
+  DynamoDbScopusMappingRepository(
+      DynamoDbClient client, String tableName, Duration unprocessedKeysRetryInterval) {
     this.client = client;
     this.tableName = tableName;
-    this.batchItemReader = new BatchItemReader(client, tableName);
-    this.correctionStore = new AuthorMappingCorrectionStore(client, tableName);
+    this.batchItemReader = new BatchItemReader(client, tableName, unprocessedKeysRetryInterval);
+    this.authorMappingWriter = new AuthorMappingWriter(client, tableName);
   }
 
   @Override
@@ -92,19 +99,19 @@ public class DynamoDbScopusMappingRepository implements ScopusMappingRepository 
   @Override
   public Optional<ScopusAuthorMapping> findAuthorMapping(
       ScopusAuthorIdentifier scopusAuthorIdentifier) {
-    return correctionStore.findMapping(scopusAuthorIdentifier);
+    return authorMappingWriter.findMapping(scopusAuthorIdentifier);
   }
 
   @Override
-  public void saveCorrection(
-      ScopusAuthorMapping newVersion, ScopusCorrectionContext correctionContext)
+  public void saveAuthorMapping(
+      ScopusAuthorMapping newVersion, ScopusPublicationContext publicationContext)
       throws ScopusMappingConflictException {
-    correctionStore.saveCorrection(newVersion, correctionContext);
+    authorMappingWriter.save(newVersion, publicationContext);
   }
 
   /**
-   * Reads consistently, so history shown right after a correction includes it. The cost is small:
-   * one identifier, a handful of small items, read rarely. Orders by revision, since the sort key
+   * Reads consistently, so history shown right after a save includes it. The cost is small: one
+   * identifier, a handful of small items, read rarely. Orders by revision, since the sort key
    * starts with the timestamp and clocks can disagree.
    */
   private <T extends ScopusMapping> List<ScopusMappingHistoryEntry<T>> findHistoryOldestFirst(

@@ -6,23 +6,28 @@ It replaces the PIA lookups in the Scopus import ([NP-52064](https://sikt.atlass
 Two modules use it, and they must not depend on each other:
 
 - `scopus-import` reads the mappings when a Scopus record is imported.
-- `publication-rest` saves a curator's correction when an import candidate becomes a publication.
+- `publication-rest` saves a curator's author mapping when an import candidate becomes a publication.
 
 ## Structure
 
 The module is split in three layers under `no.unit.nva.publication.scopusmapping`:
 
-| Package            | Contents                                                                   | May depend on                                                                  |
-| ------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `domain`           | Identifiers, mappings and their rules, and the repository interface (port) | The JDK only                                                                   |
-| `application`      | The use cases: look up mappings, correct an author mapping, read history   | `domain`                                                                       |
-| `adapter.dynamodb` | The DynamoDB implementation of the repository, and the stored item format  | `domain`, the AWS SDK, Jackson, nva-commons, slf4j and `publication-constants` |
+| Package            | Contents                                                                   | May depend on                                                                                |
+| ------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `domain`           | Identifiers, mappings and their rules, and the repository interface (port) | The JDK only                                                                                 |
+| `application`      | The use cases: look up mappings, save an author mapping, read history      | `domain`                                                                                     |
+| `adapter.dynamodb` | The DynamoDB implementation of the repository, and the stored item format  | `domain`, the AWS SDK, Jackson, nva-commons, resilience4j, slf4j and `publication-constants` |
 
 ## Identifiers and ids
 
 An identifier is the plain value, such as `194.0.0.0`.
+A Cristin person, Scopus author or Scopus affiliation identifier is a plain number without leading zeros, so `012345` is malformed rather than a second key for `12345`.
 An id is the full, resolvable URI, such as `https://api.nva.unit.no/cristin/organization/194.0.0.0`.
 This module only handles and stores identifiers, because an id can be rebuilt from the identifier in each environment.
+
+The person and organization identifiers are Cristin identifiers, in Cristin's formats.
+The stored attribute names leave Cristin out (`personIdentifier`, `institutionIdentifier` and `unitIdentifier`), because the identifiers are expected to stay the same when NVA takes over persons and organizations from Cristin, and renaming a stored attribute means rewriting every item.
+The Java types keep Cristin in their names, since code is easy to rename later.
 
 ## Using the module
 
@@ -31,17 +36,20 @@ var repository = new DynamoDbScopusMappingRepository(dynamoDbClient, tableName);
 var service = new ScopusMappingService(repository, Clock.systemUTC());
 
 var mappings = service.findCurrentMappings(scopusAuthorIdentifiers, scopusAffiliationIdentifiers);
-var corrected =
-    service.correctAuthorMapping(
-        scopusAuthorIdentifier, cristinPersonIdentifier, correctionContext, username, expectedRevision);
+var saved =
+    service.saveAuthorMapping(
+        scopusAuthorIdentifier, cristinPersonIdentifier, publicationContext, username, expectedRevision);
 ```
 
 - A deleted mapping counts as no mapping.
-- A correction must name the revision the curator saw, or none when the curator saw no mapping.
-  If the stored mapping has changed, the correction fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
-- A correction of an author whose stored mapping can't be read fails with `IllegalStateException`.
+- A lookup asks again, with exponential backoff, for the keys DynamoDB leaves unprocessed.
+  If some are still unprocessed after five attempts, it fails with `IllegalStateException` instead of reporting those mappings as missing.
+- A save must name the revision the curator saw, or none when the curator saw no mapping.
+  If the stored mapping has changed, the save fails with `ScopusMappingConflictException`, and the caller should read the mapping again.
+- A new mapping, a changed mapping and a confirmation of the person already mapped are all saved the same way, and each writes a new version that clears `needsReview`.
+  A new mapping is revision 1, and a save over a deleted mapping continues its revisions.
+- A save for an author whose stored mapping can't be read fails with `IllegalStateException`.
   See [How items are read](#how-items-are-read).
-- Correcting to the person an author is already mapped to is a confirmation: it saves a new version like any other correction, which clears `needsReview`.
 
 ## Stored items
 
@@ -62,20 +70,20 @@ The key decides whether an item is an author or an affiliation mapping, and `typ
 | Attribute                      | Type   | On                  | Content                                                                                                             |
 | ------------------------------ | ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `type`                         | S      | all                 | `ScopusAuthorMapping` or `ScopusAffiliationMapping`                                                                 |
-| `cristinPersonIdentifier`      | S      | authors             | Such as `12345`. A deleted mapping keeps its last person.                                                           |
-| `cristinInstitutionIdentifier` | S      | affiliations        | The institution as a top-level organization, such as `194.0.0.0`. Never the bare number PIA uses.                   |
-| `cristinUnitIdentifier`        | S      | affiliations        | Always set: the sub-unit, such as `194.63.10.0`, or the institution itself for a mapping at institution level.      |
+| `personIdentifier`             | S      | authors             | Such as `12345`. A deleted mapping keeps its last person.                                                           |
+| `institutionIdentifier`        | S      | affiliations        | The institution as a top-level organization, such as `194.0.0.0`. Never the bare number PIA uses.                   |
+| `unitIdentifier`               | S      | affiliations        | Always set: the sub-unit, such as `194.63.10.0`, or the institution itself for a mapping at institution level.      |
 | `scopusName`                   | S      | optional            | The latest name seen in Scopus                                                                                      |
 | `orcid`                        | S      | optional, authors   | Such as `0000-0002-1825-0097`                                                                                       |
 | `mappingCount`                 | N      | optional            | PIA rows that point to the chosen Cristin identifier. Only on the migrated version.                                 |
 | `totalMappingCount`            | N      | optional            | All PIA rows for the Scopus identifier. Only on the migrated version.                                               |
-| `needsReview`                  | BOOL   | optional            | Only written when true                                                                                              |
+| `needsReview`                  | BOOL   | optional            | Only written when true. See [Review flag](#review-flag).                                                            |
 | `source`                       | S      | all                 | `PIA_MIGRATION` or `CURATOR`                                                                                        |
 | `updatedAt`                    | S      | all                 | ISO-8601 UTC instant with milliseconds, such as `2026-11-02T08:00:00.000Z`                                          |
 | `updatedBy`                    | S      | all                 | The curator's username, or `pia-migration` for the migration                                                        |
 | `revision`                     | N      | all                 | 1 for the first version, then one more per write                                                                    |
 | `deleted`                      | BOOL   | optional            | Only written when true. A deleted `CURRENT` counts as no mapping.                                                   |
-| `scopusPublicationIdentifier`  | S      | optional, `HISTORY` | Written by a curator's correction, together with `sequenceNumber`. Left out on the migrated version and on deletes. |
+| `scopusPublicationIdentifier`  | S      | optional, `HISTORY` | Written by a curator's save, together with `sequenceNumber`. Left out on the migrated version and on deletes.       |
 | `sequenceNumber`               | N      | optional, `HISTORY` | The author's sequence number in that Scopus publication                                                             |
 | `candidates`                   | L of M | optional, `HISTORY` | Every candidate PIA had, only on the migrated version. See [Candidates](#candidates).                               |
 
@@ -88,6 +96,20 @@ Each candidate is a map with the Cristin identifiers of that candidate, in the s
 | `publicationCount` | N    | all     | PIA rows that point to the candidate                                   |
 | `lastChanged`      | S    | authors | When PIA last changed the candidate, in the same format as `updatedAt` |
 
+### Review flag
+
+PIA has no review flag.
+The migration sets `needsReview` when PIA had more than one candidate: persons for an author, or institutions for an affiliation.
+A curator's save of an author mapping clears it.
+Nothing saves affiliation mappings yet, so an affiliation keeps its flag until that exists.
+
+### Deletions
+
+Nothing writes a deletion yet.
+The PIA migration leaves out mappings to Cristin persons and organizations that no longer exist, instead of writing them as deleted.
+A later curator API is expected to delete a mapping by writing a new version with `deleted: true`, so the history keeps who deleted it and when, and a rerun of the migration does not bring it back.
+The golden file has a deletion so that both sides already read one the same way.
+
 ### How items are read
 
 Unknown attributes are ignored, so the migration script can add attributes without breaking the Java side.
@@ -97,10 +119,10 @@ It must be stored as a whole number, because writes are conditioned on it.
 `candidates` must be a list of maps whose values are strings, numbers or booleans.
 The values are read as text, and a nested list or map in a candidate makes the whole `HISTORY` item malformed.
 
-An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format, an institution that isn't top-level, a unit of another institution, or a value that doesn't parse.
+An item is malformed when it has a missing or wrong `type`, a missing required attribute, a `revision` that isn't a whole number of at least 1, an unknown `source`, an identifier in the wrong format (including a number with leading zeros), an institution that isn't top-level, a unit of another institution, `scopusPublicationIdentifier` or `sequenceNumber` without the other, or a value that doesn't parse.
 Lookups and history log a malformed item as an error and leave it out: a malformed `CURRENT` item counts as no mapping, and a malformed `HISTORY` item is left out of the history.
 The other identifiers in the same lookup are not affected.
-A correction does not replace a malformed `CURRENT` item.
+A save does not replace a malformed `CURRENT` item.
 It fails with an `IllegalStateException` that names the item, and nothing is saved until the item has been repaired by hand.
 
 ### The golden file is a contract

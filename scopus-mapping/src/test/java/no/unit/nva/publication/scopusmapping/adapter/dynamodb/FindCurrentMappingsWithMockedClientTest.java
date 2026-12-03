@@ -7,7 +7,9 @@ import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.LocalImport
 import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingKeys.authorPartitionKey;
 import static no.unit.nva.publication.scopusmapping.adapter.dynamodb.ScopusMappingKeys.currentKey;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -16,6 +18,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +32,7 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BatchGetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
+import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExceededException;
 
 /**
  * Covers what the local table can't produce, and checks that bad arguments fail before any call to
@@ -40,6 +44,7 @@ class FindCurrentMappingsWithMockedClientTest {
       new ScopusAuthorIdentifier("99999990301");
   private static final ScopusAuthorIdentifier SECOND_AUTHOR =
       new ScopusAuthorIdentifier("99999990302");
+  private static final Duration RETRY_INTERVAL = Duration.ofMillis(1);
 
   private DynamoDbClient client;
   private ScopusMappingService service;
@@ -47,10 +52,10 @@ class FindCurrentMappingsWithMockedClientTest {
   @BeforeEach
   void setUp() {
     client = mock(DynamoDbClient.class);
-    when(client.batchGetItemPaginator(any(BatchGetItemRequest.class))).thenCallRealMethod();
     service =
         new ScopusMappingService(
-            new DynamoDbScopusMappingRepository(client, DEFAULT_TABLE_NAME), Clock.systemUTC());
+            new DynamoDbScopusMappingRepository(client, DEFAULT_TABLE_NAME, RETRY_INTERVAL),
+            Clock.systemUTC());
   }
 
   @Test
@@ -69,6 +74,32 @@ class FindCurrentMappingsWithMockedClientTest {
     assertThat(keysAskedForAgain.keys())
         .containsExactly(currentKey(authorPartitionKey(SECOND_AUTHOR)));
     assertThat(keysAskedForAgain.consistentRead()).isTrue();
+  }
+
+  @Test
+  void shouldFailWhenKeysAreStillUnprocessedAfterTheLastAttempt() {
+    when(client.batchGetItem(any(BatchGetItemRequest.class)))
+        .thenReturn(batchGetResponse(List.of(currentItem(FIRST_AUTHOR)), SECOND_AUTHOR))
+        .thenReturn(batchGetResponse(emptyList(), SECOND_AUTHOR));
+
+    assertThatIllegalStateException()
+        .isThrownBy(
+            () -> service.findCurrentMappings(List.of(FIRST_AUTHOR, SECOND_AUTHOR), emptyList()))
+        .withMessageContaining("left 1 of 2 keys unprocessed")
+        .withMessageContaining("after %d attempts".formatted(BatchItemReader.MAX_ATTEMPTS));
+    verify(client, times(BatchItemReader.MAX_ATTEMPTS))
+        .batchGetItem(any(BatchGetItemRequest.class));
+  }
+
+  @Test
+  void shouldLeaveRetriesOfFailedRequestsToTheSdk() {
+    var throttlingException =
+        ProvisionedThroughputExceededException.builder().message("Throttled").build();
+    when(client.batchGetItem(any(BatchGetItemRequest.class))).thenThrow(throttlingException);
+
+    assertThatThrownBy(() -> service.findCurrentMappings(List.of(FIRST_AUTHOR), emptyList()))
+        .isSameAs(throttlingException);
+    verify(client).batchGetItem(any(BatchGetItemRequest.class));
   }
 
   @Test

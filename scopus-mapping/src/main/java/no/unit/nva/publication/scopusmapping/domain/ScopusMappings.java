@@ -11,6 +11,9 @@ import java.util.Optional;
  * The current mappings of a set of Scopus identifiers, such as those of one Scopus record. A
  * deleted mapping counts as no mapping, so identifiers without a mapping and identifiers with a
  * deleted one are both absent.
+ *
+ * @param authorMappings the author mappings, by Scopus author
+ * @param affiliationMappings the affiliation mappings, by Scopus affiliation
  */
 public record ScopusMappings(
     Map<ScopusAuthorIdentifier, ScopusAuthorMapping> authorMappings,

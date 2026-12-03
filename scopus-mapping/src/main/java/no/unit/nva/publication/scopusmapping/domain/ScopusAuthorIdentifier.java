@@ -1,6 +1,10 @@
 package no.unit.nva.publication.scopusmapping.domain;
 
-/** The identifier Scopus gives an author (AUID). */
+/**
+ * The identifier Scopus gives an author.
+ *
+ * @param value the AUID, a plain number
+ */
 public record ScopusAuthorIdentifier(String value) implements NumericIdentifier {
 
   public ScopusAuthorIdentifier {

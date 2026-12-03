@@ -12,7 +12,21 @@ import no.unit.nva.publication.scopusmapping.domain.ScopusMappingVersion;
 
 /**
  * The stored attributes that author and affiliation mapping items have in common. Absent values are
- * left out of the item. The two flags are only stored when true, and are false when absent.
+ * left out of the item. The module README describes the stored format.
+ *
+ * @param scopusName the latest name seen in Scopus, or null
+ * @param mappingCount the PIA rows that pointed to the chosen Cristin identifier. Only on the
+ *     migrated version.
+ * @param totalMappingCount all PIA rows for the Scopus identifier. Only on the migrated version.
+ * @param needsReview true when a curator should check the mapping. Only stored when true, and false
+ *     when absent.
+ * @param source {@code PIA_MIGRATION} or {@code CURATOR}
+ * @param updatedAt when the version was written, as an ISO-8601 UTC instant with milliseconds, such
+ *     as {@code 2026-11-02T08:00:00.000Z}
+ * @param updatedBy the curator's username, or {@code pia-migration} for the migration
+ * @param revision 1 for the first version, and one more for each write. Stored as a whole number,
+ *     since writes are conditioned on it.
+ * @param deleted true when the version is a deletion. Only stored when true, and false when absent.
  */
 record MappingAttributesDao(
     String scopusName,
@@ -49,7 +63,9 @@ record MappingAttributesDao(
         : new PiaMappingCounts(mappingCount, totalMappingCount);
   }
 
+  /** A missing {@code updatedAt} is passed on as null, so the version rejects it by name. */
   ScopusMappingVersion toVersion() {
-    return new ScopusMappingVersion(source, Instant.parse(updatedAt), updatedBy, revision, deleted);
+    var updatedAtInstant = isNull(updatedAt) ? null : Instant.parse(updatedAt);
+    return new ScopusMappingVersion(source, updatedAtInstant, updatedBy, revision, deleted);
   }
 }

@@ -23,13 +23,14 @@ public interface ScopusMappingRepository {
   Optional<ScopusAuthorMapping> findAuthorMapping(ScopusAuthorIdentifier scopusAuthorIdentifier);
 
   /**
-   * Saves a new version of an author mapping, with where it was corrected. The first version is
-   * only saved if nothing is stored, and a later version only if the stored mapping is still at the
-   * revision before it.
+   * Saves a new version of an author mapping, with the publication the curator saved it from. The
+   * first version is only saved if nothing is stored, and a later version only if the stored
+   * mapping is still at the revision before it.
    *
    * @throws ScopusMappingConflictException if the stored mapping has changed
    */
-  void saveCorrection(ScopusAuthorMapping newVersion, ScopusCorrectionContext correctionContext)
+  void saveAuthorMapping(
+      ScopusAuthorMapping newVersion, ScopusPublicationContext publicationContext)
       throws ScopusMappingConflictException;
 
   /** Finds every written version of an author mapping, oldest first. */

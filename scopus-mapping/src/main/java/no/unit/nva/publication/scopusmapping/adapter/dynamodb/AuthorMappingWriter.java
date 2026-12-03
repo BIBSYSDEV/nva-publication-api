@@ -13,8 +13,8 @@ import java.util.Optional;
 import java.util.Set;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
-import no.unit.nva.publication.scopusmapping.domain.ScopusCorrectionContext;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.CancellationReason;
@@ -24,8 +24,8 @@ import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
-/** Reads the stored mapping a correction starts from, and saves the correction. */
-final class AuthorMappingCorrectionStore {
+/** Reads the stored author mapping a curator's save starts from, and saves the new version. */
+final class AuthorMappingWriter {
 
   private static final Set<String> CONCURRENT_CHANGE_CANCELLATION_CODES =
       Set.of("ConditionalCheckFailed", "TransactionConflict");
@@ -39,14 +39,14 @@ final class AuthorMappingCorrectionStore {
   private final DynamoDbClient client;
   private final String tableName;
 
-  AuthorMappingCorrectionStore(DynamoDbClient client, String tableName) {
+  AuthorMappingWriter(DynamoDbClient client, String tableName) {
     this.client = client;
     this.tableName = tableName;
   }
 
   /**
-   * Reads consistently, so the correction starts from what is stored now. A stored item that can't
-   * be read as a mapping is a fault in the data, and fails loudly so it gets repaired.
+   * Reads consistently, so the save starts from what is stored now. A stored item that can't be
+   * read as a mapping is a fault in the data, and fails loudly so it gets repaired.
    */
   Optional<ScopusAuthorMapping> findMapping(ScopusAuthorIdentifier scopusAuthorIdentifier) {
     var response =
@@ -66,9 +66,9 @@ final class AuthorMappingCorrectionStore {
    *
    * @throws ScopusMappingConflictException if the stored mapping changed after it was read
    */
-  void saveCorrection(ScopusAuthorMapping newVersion, ScopusCorrectionContext correctionContext)
+  void save(ScopusAuthorMapping newVersion, ScopusPublicationContext publicationContext)
       throws ScopusMappingConflictException {
-    var historyItem = ScopusAuthorMappingDao.history(newVersion, correctionContext).toItem();
+    var historyItem = ScopusAuthorMappingDao.history(newVersion, publicationContext).toItem();
     var currentItem = ScopusAuthorMappingDao.current(newVersion).toItem();
     var newRevision = newVersion.version().revision();
     var currentPut =
@@ -86,7 +86,8 @@ final class AuthorMappingCorrectionStore {
     } catch (TransactionCanceledException exception) {
       if (isCancelledByConcurrentChange(exception)) {
         throw new ScopusMappingConflictException(
-            "Scopus author mapping %s changed while revision %d was being written"
+            ("Scopus author mapping %s changed, or another write to it was in progress, "
+                    + "while revision %d was being written")
                 .formatted(newVersion.scopusAuthorIdentifier().value(), newRevision),
             exception);
       }

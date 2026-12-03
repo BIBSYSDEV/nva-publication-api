@@ -3,16 +3,19 @@ package no.unit.nva.publication.scopusmapping.domain;
 import static java.util.Objects.requireNonNull;
 
 import java.util.List;
-import java.util.Map;
 
 /**
- * One written version of a mapping, as kept in its history. {@code correctionContext} is null
- * unless a curator's correction wrote the version. {@code candidates} lists every candidate PIA had
- * for the Scopus identifier, on the version the PIA migration wrote, and is empty otherwise. Each
- * candidate maps a name to a value as text.
+ * One written version of a mapping, as kept in its history.
+ *
+ * @param mapping the mapping as this version wrote it
+ * @param publicationContext the publication a curator saved the version from, or null on the
+ *     migrated version and on deletions
+ * @param candidates every candidate PIA had for the Scopus identifier on the version the PIA
+ *     migration wrote, and empty on every other version
+ * @param <T> the kind of mapping, author or affiliation
  */
 public record ScopusMappingHistoryEntry<T extends ScopusMapping>(
-    T mapping, ScopusCorrectionContext correctionContext, List<Map<String, String>> candidates) {
+    T mapping, ScopusPublicationContext publicationContext, List<PiaCandidate> candidates) {
 
   public ScopusMappingHistoryEntry {
     requireNonNull(mapping, "mapping");

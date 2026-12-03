@@ -52,6 +52,8 @@ class NumericIdentifierTest {
                 " 12345",
                 "-12345",
                 "194.0.0.0",
+                "012345",
+                "0",
                 "")
             .toList();
     return numericIdentifierTypes()
