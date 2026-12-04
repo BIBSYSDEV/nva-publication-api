@@ -12,9 +12,8 @@ on:
 
 jobs:
   build:
-    uses: BIBSYSDEV/nva-github-workflows/.github/workflows/java.yml@v2
+    uses: BIBSYSDEV/nva-github-workflows/.github/workflows/java.yml@9f1a3d4eab440c285f53cc44211bec3a19ef0b7f # v2.0.0
     with:
       java_version: "25"
-      openapi_files: "docs/*.yaml"
     secrets:
       codacy_token: ${{ secrets.CODACY_PROJECT_TOKEN }}
