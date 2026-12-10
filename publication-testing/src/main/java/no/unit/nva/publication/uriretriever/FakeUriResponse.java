@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import no.unit.nva.api.PublicationResponse;
 import no.unit.nva.commons.json.JsonUtils;
+import no.unit.nva.identifiers.SortableIdentifier;
 import no.unit.nva.importcandidate.ImportCandidate;
 import no.unit.nva.model.Contributor;
 import no.unit.nva.model.Organization;
@@ -173,9 +174,8 @@ public final class FakeUriResponse {
    */
   public static void setUpNviResponse(
       FakeUriRetriever fakeUriRetriever, int statusCode, Publication publication, String response) {
-    var id = PublicationResponse.fromPublication(publication).getId();
     fakeUriRetriever.registerResponse(
-        createNviCandidateUri(id.toString()), statusCode, JSON_UTF_8, response);
+        createNviCandidateUri(publication.getIdentifier()), statusCode, JSON_UTF_8, response);
   }
 
   public static URI constructCristinOrgUri(String identifier) {
@@ -1646,11 +1646,11 @@ public final class FakeUriResponse {
     return PENDING_NVI_RESPONSE;
   }
 
-  private static URI createNviCandidateUri(String id) {
-    var urlEncodedPublicationId = URLEncoder.encode(id, StandardCharsets.UTF_8);
-    var uri =
-        UriWrapper.fromHost(API_HOST).addChild("scientific-index").addChild("publication").getUri();
-    return URI.create(String.format("%s/%s/%s", uri, urlEncodedPublicationId, "report-status"));
+  private static URI createNviCandidateUri(SortableIdentifier publicationIdentifier) {
+    return UriWrapper.fromHost(API_HOST)
+        .addChild(
+            "scientific-index", "publication", publicationIdentifier.toString(), "report-status")
+        .getUri();
   }
 
   private static URI getPublicationId(Publication publication) {

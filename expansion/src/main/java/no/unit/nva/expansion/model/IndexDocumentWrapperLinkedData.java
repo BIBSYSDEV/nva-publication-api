@@ -17,9 +17,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -77,11 +75,10 @@ public class IndexDocumentWrapperLinkedData {
 
   // TODO: parallelize
 
-  private static URI fetchNviCandidateUri(String publicationId) {
-    var urlEncodedPublicationId = URLEncoder.encode(publicationId, StandardCharsets.UTF_8);
-    var uri =
-        UriWrapper.fromHost(API_HOST).addChild(SCIENTIFIC_INDEX).addChild(PUBLICATION).getUri();
-    return URI.create(String.format("%s/%s/%s", uri, urlEncodedPublicationId, REPORT_STATUS));
+  private static URI fetchNviCandidateUri(SortableIdentifier publicationIdentifier) {
+    return UriWrapper.fromHost(API_HOST)
+        .addChild(SCIENTIFIC_INDEX, PUBLICATION, publicationIdentifier.toString(), REPORT_STATUS)
+        .getUri();
   }
 
   private List<InputStream> getInputStreams(JsonNode indexDocument) {
@@ -105,7 +102,9 @@ public class IndexDocumentWrapperLinkedData {
     var publicationIdentifier = new SortableIdentifier(indexDocument.get("identifier").asText());
 
     try {
-      return fetchNviCandidate(publicationId).map(this::processNviCandidateResponse).orElseThrow();
+      return fetchNviCandidate(publicationIdentifier)
+          .map(this::processNviCandidateResponse)
+          .orElseThrow();
     } catch (Exception e) {
       logger.error(FETCHING_NVI_CANDIDATE_ERROR_MESSAGE, publicationId);
       logger.error(EXCEPTION, e.toString());
@@ -129,9 +128,11 @@ public class IndexDocumentWrapperLinkedData {
     }
   }
 
-  private Optional<HttpResponse<String>> fetchNviCandidate(String publicationId) {
+  private Optional<HttpResponse<String>> fetchNviCandidate(
+      SortableIdentifier publicationIdentifier) {
     return attempt(() ->
-            uriRetriever.fetchResponse(fetchNviCandidateUri(publicationId), CONTENT_TYPE_JSON))
+            uriRetriever.fetchResponse(
+                fetchNviCandidateUri(publicationIdentifier), CONTENT_TYPE_JSON))
         .orElseThrow();
   }
 
