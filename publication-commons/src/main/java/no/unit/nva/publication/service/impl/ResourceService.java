@@ -101,7 +101,7 @@ import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
-@SuppressWarnings({"PMD.GodClass", "PMD.CouplingBetweenObjects", "PMD.ExcessivePublicCount"})
+@SuppressWarnings({"PMD.GodClass", "PMD.CouplingBetweenObjects"})
 public class ResourceService extends ServiceWithTransactions {
 
   public static final int AWAIT_TIME_BEFORE_FETCH_RETRY = 50;
@@ -329,20 +329,6 @@ public class ResourceService extends ServiceWithTransactions {
   public DeletePublicationStatusResponse updatePublishedStatusToDeleted(
       SortableIdentifier resourceIdentifier) {
     return updateResourceService.updatePublishedStatusToDeleted(resourceIdentifier);
-  }
-
-  public ListingResult<Entity> scanResources(
-      int pageSize, Map<String, AttributeValue> startMarker, Collection<KeyField> types) {
-    var scanRequest = createScanRequestThatFiltersOutIdentityEntries(pageSize, startMarker, types);
-    var scanResult = getClient().scan(scanRequest);
-    var values = extractDatabaseEntries(scanResult.items());
-    var isTruncated = thereAreMorePagesToScan(scanResult);
-    return new ListingResult<>(values, scanResult.lastEvaluatedKey(), isTruncated);
-  }
-
-  public ScanResultWrapper scanResourcesRaw(
-      int pageSize, Map<String, AttributeValue> startMarker, Collection<KeyField> types) {
-    return scanResourcesRaw(pageSize, startMarker, types, null, null);
   }
 
   public ScanResultWrapper scanResourcesRaw(
@@ -782,11 +768,6 @@ public class ResourceService extends ServiceWithTransactions {
         .map(item -> PutRequest.builder().item(item).build())
         .map(putRequest -> WriteRequest.builder().putRequest(putRequest).build())
         .collect(Collectors.toList());
-  }
-
-  private ScanRequest createScanRequestThatFiltersOutIdentityEntries(
-      int pageSize, Map<String, AttributeValue> startMarker, Collection<KeyField> types) {
-    return createScanRequestThatFiltersOutIdentityEntries(pageSize, startMarker, types, null, null);
   }
 
   private ScanRequest createScanRequestThatFiltersOutIdentityEntries(

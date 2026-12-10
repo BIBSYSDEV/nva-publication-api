@@ -21,6 +21,7 @@ import static no.unit.nva.publication.service.impl.UpdateResourceService.ILLEGAL
 import static no.unit.nva.publication.storage.model.DatabaseConstants.BY_CUSTOMER_RESOURCE_INDEX_NAME;
 import static no.unit.nva.publication.storage.model.DatabaseConstants.BY_TYPE_AND_IDENTIFIER_INDEX_NAME;
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_PARTITION_KEY_NAME;
+import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_SORT_KEY_NAME;
 import static no.unit.nva.publication.storage.model.DatabaseConstants.RESOURCES_TABLE_NAME;
 import static no.unit.nva.testutils.RandomDataGenerator.randomDoi;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInstant;
@@ -111,8 +112,8 @@ import no.unit.nva.model.testing.PublicationGenerator;
 import no.unit.nva.model.validation.ValidationException;
 import no.unit.nva.publication.exception.TransactionFailedException;
 import no.unit.nva.publication.model.FilesApprovalEntry;
-import no.unit.nva.publication.model.ListingResult;
 import no.unit.nva.publication.model.PublicationSummary;
+import no.unit.nva.publication.model.ScanResultWrapper;
 import no.unit.nva.publication.model.business.DoiRequest;
 import no.unit.nva.publication.model.business.Entity;
 import no.unit.nva.publication.model.business.FileEntry;
@@ -710,12 +711,12 @@ class ResourceServiceTest extends ResourcesLocalTest {
 
     var sampleMessage = messageService.createMessage(ticket, userInstance, randomString());
 
-    var firstListingResult = fetchFirstDataEntry();
-    var identifierInFirstScan = extractIdentifierFromFirstScanResult(firstListingResult);
+    var firstScan = scanUntilFirstDataEntry();
+    var identifierInFirstScan =
+        identifiersOf(firstScan).stream().collect(SingletonCollector.collect());
 
-    var secondListingResult = fetchRestOfDatabaseEntries(firstListingResult);
-    var identifiersFromSecondScan =
-        secondListingResult.getDatabaseEntries().stream().map(Entity::getIdentifier).toList();
+    var secondScan = scanPage(BIG_PAGE, firstScan.nextKey());
+    var identifiersFromSecondScan = identifiersOf(secondScan);
 
     var expectedIdentifiers =
         new ArrayList<>(
@@ -1904,32 +1905,31 @@ class ResourceServiceTest extends ResourcesLocalTest {
   }
 
   @Test
-  void scanResourcesShouldScanFileEntries() throws BadRequestException {
+  void scanResourcesRawShouldScanFileEntries() throws BadRequestException {
     createPersistedPublicationWithDoi();
-    var entries =
-        resourceService.scanResources(
-            BIG_PAGE, ListingResult.empty().getStartMarker(), emptyList());
+    var scan = scanPage(BIG_PAGE, null);
 
-    assertTrue(entries.getDatabaseEntries().stream().anyMatch(FileEntry.class::isInstance));
+    assertTrue(entitiesOf(scan).stream().anyMatch(FileEntry.class::isInstance));
   }
 
   @Test
-  void scanResourcesShouldNotFailScanningLogEntries() {
+  void refreshResourcesByKeysShouldNotFailOnScannedLogEntries() {
     var userInstance = UserInstance.create(randomString(), randomUri());
     resourceService.persistLogEntry(
         CreatedResourceEvent.create(userInstance, Instant.now())
             .toLogEntry(
                 SortableIdentifier.next(),
                 new LogOrganization(randomUri(), randomString(), Map.of())));
-    assertDoesNotThrow(() ->
-        resourceService.scanResources(
-            BIG_PAGE, ListingResult.empty().getStartMarker(), emptyList()));
+    var scannedKeys =
+        scanPage(BIG_PAGE, null).items().stream().map(ResourceServiceTest::primaryKeyOf).toList();
+
+    assertDoesNotThrow(() -> resourceService.refreshResourcesByKeys(scannedKeys));
   }
 
   @Test
   void scanResourcesRawShouldReturnRawItems() throws BadRequestException {
     createPersistedPublicationWithDoi();
-    var result = resourceService.scanResourcesRaw(BIG_PAGE, null, emptyList());
+    var result = scanPage(BIG_PAGE, null);
 
     assertFalse(result.items().isEmpty());
     assertTrue(
@@ -2341,23 +2341,33 @@ class ResourceServiceTest extends ResourcesLocalTest {
         .build();
   }
 
-  private ListingResult<Entity> fetchRestOfDatabaseEntries(ListingResult<Entity> listingResult) {
-    return resourceService.scanResources(BIG_PAGE, listingResult.getStartMarker(), emptyList());
+  private ScanResultWrapper scanPage(int pageSize, Map<String, AttributeValue> startMarker) {
+    return resourceService.scanResourcesRaw(pageSize, startMarker, emptyList(), null, null);
   }
 
-  private SortableIdentifier extractIdentifierFromFirstScanResult(
-      ListingResult<Entity> listingResult) {
-    return listingResult.getDatabaseEntries().stream()
-        .collect(SingletonCollector.collect())
-        .getIdentifier();
-  }
-
-  private ListingResult<Entity> fetchFirstDataEntry() {
-    ListingResult<Entity> listingResult = ListingResult.empty();
-    while (listingResult.isEmpty()) {
-      listingResult = resourceService.scanResources(1, listingResult.getStartMarker(), emptyList());
+  private ScanResultWrapper scanUntilFirstDataEntry() {
+    var scan = scanPage(1, null);
+    while (scan.items().isEmpty() && scan.isTruncated()) {
+      scan = scanPage(1, scan.nextKey());
     }
-    return listingResult;
+    return scan;
+  }
+
+  private static List<Entity> entitiesOf(ScanResultWrapper scan) {
+    return scan.items().stream()
+        .map(item -> parseAttributeValuesMap(item, Dao.class))
+        .map(Dao::getData)
+        .toList();
+  }
+
+  private static List<SortableIdentifier> identifiersOf(ScanResultWrapper scan) {
+    return entitiesOf(scan).stream().map(Entity::getIdentifier).toList();
+  }
+
+  private static Map<String, AttributeValue> primaryKeyOf(Map<String, AttributeValue> item) {
+    return Map.of(
+        PRIMARY_KEY_PARTITION_KEY_NAME, item.get(PRIMARY_KEY_PARTITION_KEY_NAME),
+        PRIMARY_KEY_SORT_KEY_NAME, item.get(PRIMARY_KEY_SORT_KEY_NAME));
   }
 
   private Publication publishResource(Publication publication) throws ApiGatewayException {
