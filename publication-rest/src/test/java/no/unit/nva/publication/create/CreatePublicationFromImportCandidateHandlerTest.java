@@ -1,10 +1,5 @@
 package no.unit.nva.publication.create;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static java.net.HttpURLConnection.HTTP_BAD_GATEWAY;
 import static java.net.HttpURLConnection.HTTP_CREATED;
 import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
@@ -23,10 +18,12 @@ import static no.unit.nva.publication.create.CreatePublicationFromImportCandidat
 import static no.unit.nva.publication.create.CreatePublicationFromImportCandidateHandler.RESOURCE_IS_MISSING_SCOPUS_IDENTIFIER_ERROR_MESSAGE;
 import static no.unit.nva.publication.create.CreatePublicationFromImportCandidateHandler.RESOURCE_IS_NOT_PUBLISHABLE;
 import static no.unit.nva.publication.testing.CristinUriGenerator.randomCristinPersonUri;
+import static no.unit.nva.publication.testing.NumericIdentifierGenerator.randomNumericIdentifier;
 import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
 import static no.unit.nva.testutils.RandomDataGenerator.randomString;
 import static no.unit.nva.testutils.RandomDataGenerator.randomUri;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
@@ -45,19 +42,18 @@ import static org.mockito.Mockito.when;
 
 import com.amazonaws.services.lambda.runtime.Context;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
-import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import no.unit.nva.api.PublicationResponse;
@@ -90,14 +86,20 @@ import no.unit.nva.model.role.Role;
 import no.unit.nva.model.role.RoleType;
 import no.unit.nva.model.testing.ImportCandidateGenerator;
 import no.unit.nva.publication.ImportCandidateToResourceConverter;
-import no.unit.nva.publication.create.pia.PiaClientConfig;
-import no.unit.nva.publication.create.pia.PiaUpdateRequest;
 import no.unit.nva.publication.exception.TransactionFailedException;
 import no.unit.nva.publication.model.business.PublishingRequestCase;
 import no.unit.nva.publication.model.business.PublishingWorkflow;
 import no.unit.nva.publication.model.business.Resource;
 import no.unit.nva.publication.model.business.UserInstance;
 import no.unit.nva.publication.model.business.publicationstate.ImportedResourceEvent;
+import no.unit.nva.publication.scopusmapping.adapter.dynamodb.DynamoDbScopusMappingRepository;
+import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
+import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
+import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
+import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
+import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
 import no.unit.nva.publication.service.ResourcesLocalTest;
 import no.unit.nva.publication.service.impl.ApprovalAssignmentServiceForImportCandidateFiles;
 import no.unit.nva.publication.service.impl.ApprovalAssignmentServiceForImportCandidateFiles.ApprovalAssignmentException;
@@ -105,8 +107,7 @@ import no.unit.nva.publication.service.impl.ApprovalAssignmentServiceForImportCa
 import no.unit.nva.publication.service.impl.ApprovalAssignmentServiceForImportCandidateFiles.CustomerContributorPair;
 import no.unit.nva.publication.service.impl.ResourceService;
 import no.unit.nva.publication.service.impl.TicketService;
-import no.unit.nva.stubs.FakeSecretsManagerClient;
-import no.unit.nva.stubs.WiremockHttpClient;
+import no.unit.nva.publication.testing.CristinUriGenerator;
 import no.unit.nva.testutils.HandlerRequestBuilder;
 import no.unit.nva.testutils.RandomDataGenerator;
 import nva.commons.apigateway.AccessRight;
@@ -114,8 +115,8 @@ import nva.commons.apigateway.GatewayResponse;
 import nva.commons.apigateway.exceptions.ApiGatewayException;
 import nva.commons.apigateway.exceptions.NotFoundException;
 import nva.commons.core.Environment;
-import nva.commons.secrets.SecretsReader;
 import org.apache.hc.core5.http.ContentType;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -125,13 +126,9 @@ import org.zalando.problem.Problem;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 
-@WireMockTest(httpsEnabled = true)
 @ExtendWith(MockitoExtension.class)
 class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest {
 
-  public static final String SOME_SECRETS_KEY_NAME = "some-secrets-key-name";
-  public static final String SOME_USERNAME_KEY = "some-username-key";
-  public static final String SOME_PIA_PASSWORD_KEY = "some-pia-password-key";
   public static final String SOME_PERSISTED_BUCKET = "some-persisted-bucket";
   public static final String SOME_CANDIDATE_BUCKET = "some-candidate-bucket";
   public static final String IMPORT_CANDIDATES_TABLE = "import-candidates-table";
@@ -147,11 +144,10 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
   private S3Client s3Client;
 
   private ImportCandidateHandlerConfigs configs;
-  private PiaClientConfig piaClientConfig;
+  private ScopusMappingService scopusMappingService;
 
   @BeforeEach
-  public void setUp(
-      @Mock Context context, @Mock S3Client s3Client, WireMockRuntimeInfo wireMockRuntimeInfo)
+  public void setUp(@Mock Context context, @Mock S3Client s3Client)
       throws ApprovalAssignmentException {
     this.s3Client = s3Client;
     super.init(IMPORT_CANDIDATES_TABLE, PUBLICATIONS_TABLE);
@@ -160,7 +156,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
     this.ticketService = getTicketService();
     this.context = context;
     output = new ByteArrayOutputStream();
-    piaClientConfig = createPiaConfig(wireMockRuntimeInfo);
+    scopusMappingService = scopusMappingServiceForTable(IMPORT_CANDIDATES_TABLE);
     configs =
         new ImportCandidateHandlerConfigs(
             SOME_PERSISTED_BUCKET,
@@ -169,7 +165,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
             publicationService,
             ticketService,
             s3Client,
-            piaClientConfig);
+            scopusMappingService);
     this.approvalService = mock(ApprovalAssignmentServiceForImportCandidateFiles.class);
     lenient()
         .when(approvalService.determineCustomerResponsibleForApproval(any(), any()))
@@ -177,7 +173,6 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
     handler =
         new CreatePublicationFromImportCandidateHandler(
             configs, new Environment(), ticketService, approvalService);
-    mockPostAuidWriting();
   }
 
   @Test
@@ -255,7 +250,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
             publicationService,
             ticketService,
             s3Client,
-            piaClientConfig);
+            scopusMappingService);
     handler =
         new CreatePublicationFromImportCandidateHandler(
             configs, new Environment(), ticketService, approvalService);
@@ -292,7 +287,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
             resourceService,
             ticketService,
             s3Client,
-            piaClientConfig);
+            scopusMappingService);
     handler =
         new CreatePublicationFromImportCandidateHandler(
             configs, new Environment(), ticketService, approvalService);
@@ -475,39 +470,183 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
   }
 
   @Test
-  void shouldWriteToPiaWhenCristinIdHasBeenUpdatedByUser() throws NotFoundException, IOException {
-    var auid = randomString();
-    var contributorWithAuid = createImportContributorWithAuid(auid, 1);
-    var importCandidate = createPersistedImportCandidate(List.of(contributorWithAuid));
-    var cristinId = randomCristinPersonUri();
-    var contributorUpdatedWithCristinId =
-        updateContributorWithCristinId(toContributor(contributorWithAuid), cristinId);
+  void shouldSaveTheCristinPersonTheCuratorChoseAsTheMappingOfTheScopusAuthor()
+      throws NotFoundException, IOException {
+    var auid = randomNumericIdentifier();
+    var sequenceNumberInScopus = 2;
+    var otherContributor = createImportContributorWithAuid(randomNumericIdentifier(), 1);
+    var contributorWithAuid = createImportContributorWithAuid(auid, sequenceNumberInScopus);
+    var importCandidate =
+        createPersistedImportCandidate(List.of(otherContributor, contributorWithAuid));
+    var cristinPerson = randomNumericIdentifier();
+    var correctedContributor =
+        updateContributorWithCristinId(
+            toContributor(contributorWithAuid), cristinPersonUri(cristinPerson));
     var userInput =
-        importCandidateWithContributors(importCandidate, contributorUpdatedWithCristinId);
-    var request = createRequest(userInput, importCandidate.getIdentifier());
-    var expectedBody =
-        List.of(
-            PiaUpdateRequest.toPiaRequest(
-                contributorUpdatedWithCristinId, extractScopusId(importCandidate)));
-    handler.handleRequest(request, output, context);
-    WireMock.verify(
-        postRequestedFor(urlEqualTo("/sentralimport/authors"))
-            .withRequestBody(WireMock.equalTo(expectedBody.toString())));
+        importCandidateWithContributors(
+            importCandidate,
+            correctedContributor.copy().withSequence(sequenceNumberInScopus - 1).build());
+    var curatorUsername = randomString();
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier(), curatorUsername),
+        output,
+        context);
+
+    Assertions.assertThat(authorMappingHistory(auid))
+        .singleElement()
+        .extracting(
+            entry -> entry.mapping().cristinPersonIdentifier().value(),
+            entry -> entry.mapping().version().updatedBy(),
+            ScopusMappingHistoryEntry::publicationContext)
+        .containsExactly(
+            cristinPerson,
+            curatorUsername,
+            new ScopusPublicationContext(extractScopusId(importCandidate), sequenceNumberInScopus));
   }
 
   @Test
-  void shouldWriteToPiaWhenPiaHostHasNoScheme(WireMockRuntimeInfo wireMockRuntimeInfo)
+  void shouldSaveANewVersionWhenTheScopusAuthorIsAlreadyMapped()
+      throws NotFoundException, IOException, ScopusMappingConflictException {
+    var auid = randomNumericIdentifier();
+    var earlierCristinPerson = randomNumericIdentifier();
+    scopusMappingService.saveAuthorMapping(
+        new ScopusAuthorIdentifier(auid),
+        new CristinPersonIdentifier(earlierCristinPerson),
+        new ScopusPublicationContext(randomString(), 1),
+        randomString(),
+        Optional.empty());
+    var contributorWithAuid = createImportContributorWithAuid(auid, 1);
+    var importCandidate = createPersistedImportCandidate(List.of(contributorWithAuid));
+    var cristinPerson = randomNumericIdentifier();
+    var userInput =
+        importCandidateWithContributors(
+            importCandidate,
+            updateContributorWithCristinId(
+                toContributor(contributorWithAuid), cristinPersonUri(cristinPerson)));
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
+    Assertions.assertThat(authorMappingHistory(auid))
+        .extracting(
+            entry -> entry.mapping().cristinPersonIdentifier().value(),
+            entry -> entry.mapping().version().revision())
+        .containsExactly(tuple(earlierCristinPerson, 1), tuple(cristinPerson, 2));
+  }
+
+  @Test
+  void shouldSaveAMappingForEachScopusAuthorTheCuratorCorrected()
       throws NotFoundException, IOException {
-    var piaHostWithoutScheme = wireMockRuntimeInfo.getHttpsBaseUrl().replace("https://", "");
-    var configWithHostOnly =
-        new PiaClientConfig(
-            piaHostWithoutScheme,
-            SOME_USERNAME_KEY,
-            SOME_PIA_PASSWORD_KEY,
-            SOME_SECRETS_KEY_NAME,
-            WiremockHttpClient.create(),
-            setupPiaSecrets());
-    var handlerWithHostOnly =
+    var firstAuid = randomNumericIdentifier();
+    var secondAuid = randomNumericIdentifier();
+    var firstContributor = createImportContributorWithAuid(firstAuid, 1);
+    var secondContributor = createImportContributorWithAuid(secondAuid, 2);
+    var importCandidate =
+        createPersistedImportCandidate(List.of(firstContributor, secondContributor));
+    var firstCristinPerson = randomNumericIdentifier();
+    var secondCristinPerson = randomNumericIdentifier();
+    var userInput =
+        importCandidateWithContributors(
+            importCandidate,
+            updateContributorWithCristinId(
+                toContributor(firstContributor), cristinPersonUri(firstCristinPerson)),
+            updateContributorWithCristinId(
+                toContributor(secondContributor), cristinPersonUri(secondCristinPerson)));
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
+    Assertions.assertThat(currentAuthorMappings(firstAuid, secondAuid))
+        .extracting(
+            mapping -> mapping.scopusAuthorIdentifier().value(),
+            mapping -> mapping.cristinPersonIdentifier().value())
+        .containsExactlyInAnyOrder(
+            tuple(firstAuid, firstCristinPerson), tuple(secondAuid, secondCristinPerson));
+  }
+
+  @Test
+  void shouldSaveNoMappingWhenTheCuratorKeepsOrRemovesTheCristinPerson()
+      throws NotFoundException, IOException {
+    var keptAuid = randomNumericIdentifier();
+    var removedAuid = randomNumericIdentifier();
+    var keptContributor = createImportContributorWithAuid(keptAuid, randomCristinPersonUri(), 1);
+    var removedContributor =
+        createImportContributorWithAuid(removedAuid, randomCristinPersonUri(), 2);
+    var importCandidate =
+        createPersistedImportCandidate(List.of(keptContributor, removedContributor));
+    var userInput =
+        importCandidateWithContributors(
+            importCandidate,
+            toContributor(keptContributor),
+            updateContributorWithCristinId(toContributor(removedContributor), null));
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
+    var response = GatewayResponse.fromOutputStream(output, PublicationResponse.class);
+    Assertions.assertThat(response.getStatusCode()).isEqualTo(HTTP_CREATED);
+    Assertions.assertThat(currentAuthorMappings(keptAuid, removedAuid)).isEmpty();
+  }
+
+  @Test
+  void shouldImportWhenAContributorWithoutScopusAuthorGetsACristinPerson()
+      throws NotFoundException, IOException {
+    var contributorWithoutAuid =
+        new ImportContributor(
+            new Identity.Builder().withName(randomString()).build(),
+            emptyList(),
+            new RoleType(Role.CREATOR),
+            1,
+            false);
+    var importCandidate = createPersistedImportCandidate(List.of(contributorWithoutAuid));
+    var userInput =
+        importCandidateWithContributors(
+            importCandidate,
+            updateContributorWithCristinId(
+                toContributor(contributorWithoutAuid), randomCristinPersonUri()));
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
+    var response = GatewayResponse.fromOutputStream(output, PublicationResponse.class);
+    Assertions.assertThat(response.getStatusCode()).isEqualTo(HTTP_CREATED);
+  }
+
+  @Test
+  void shouldSaveTheOtherCorrectionsWhenOneHasIdentifiersThatAreNotNumbers()
+      throws NotFoundException, IOException {
+    var auid = randomNumericIdentifier();
+    var contributor = createImportContributorWithAuid(auid, 1);
+    var contributorWithTextAuid = createImportContributorWithAuid(randomString(), 2);
+    var contributorGettingTextCristinId =
+        createImportContributorWithAuid(randomNumericIdentifier(), 3);
+    var importCandidate =
+        createPersistedImportCandidate(
+            List.of(contributor, contributorWithTextAuid, contributorGettingTextCristinId));
+    var cristinPerson = randomNumericIdentifier();
+    var userInput =
+        importCandidateWithContributors(
+            importCandidate,
+            updateContributorWithCristinId(
+                toContributor(contributor), cristinPersonUri(cristinPerson)),
+            updateContributorWithCristinId(
+                toContributor(contributorWithTextAuid), randomCristinPersonUri()),
+            updateContributorWithCristinId(
+                toContributor(contributorGettingTextCristinId), cristinPersonUri(randomString())));
+
+    handler.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
+    Assertions.assertThat(authorMappingHistory(auid))
+        .singleElement()
+        .extracting(entry -> entry.mapping().cristinPersonIdentifier().value())
+        .isEqualTo(cristinPerson);
+  }
+
+  @Test
+  void shouldImportEvenWhenTheMappingsCannotBeRead() throws NotFoundException, IOException {
+    var handlerWithoutMappingTable =
         new CreatePublicationFromImportCandidateHandler(
             new ImportCandidateHandlerConfigs(
                 SOME_PERSISTED_BUCKET,
@@ -516,76 +655,23 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
                 publicationService,
                 ticketService,
                 s3Client,
-                configWithHostOnly),
+                scopusMappingServiceForTable("missing-table")),
             new Environment(),
             ticketService,
             approvalService);
-
-    var auid = randomString();
-    var contributorWithAuid = createImportContributorWithAuid(auid, 1);
+    var contributorWithAuid = createImportContributorWithAuid(randomNumericIdentifier(), 1);
     var importCandidate = createPersistedImportCandidate(List.of(contributorWithAuid));
-    var cristinId = randomCristinPersonUri();
-    var contributorUpdatedWithCristinId =
-        updateContributorWithCristinId(toContributor(contributorWithAuid), cristinId);
-    var userInput =
-        importCandidateWithContributors(importCandidate, contributorUpdatedWithCristinId);
-    var request = createRequest(userInput, importCandidate.getIdentifier());
-
-    var testOutput = new ByteArrayOutputStream();
-    handlerWithHostOnly.handleRequest(request, testOutput, context);
-
-    var response = GatewayResponse.fromOutputStream(testOutput, PublicationResponse.class);
-    assertThat(response.getStatusCode(), is(equalTo(HTTP_CREATED)));
-  }
-
-  @Test
-  void shouldWriteToPiaWithSeveralContributorsAtOnce() throws NotFoundException, IOException {
-    var auid1 = randomString();
-    var contributorWithAuid1 = createImportContributorWithAuid(auid1, 1);
-    var auid2 = randomString();
-    var contributorWithAuid2 = createImportContributorWithAuid(auid2, 2);
-    var importCandidate =
-        createPersistedImportCandidate(List.of(contributorWithAuid1, contributorWithAuid2));
-    var cristinId1 = randomCristinPersonUri();
-    var cristinId2 = randomCristinPersonUri();
-    var contributorUpdatedWithCristinId1 =
-        updateContributorWithCristinId(toContributor(contributorWithAuid1), cristinId1);
-    var contributorUpdatedWithCristinId2 =
-        updateContributorWithCristinId(toContributor(contributorWithAuid2), cristinId2);
     var userInput =
         importCandidateWithContributors(
-            importCandidate, contributorUpdatedWithCristinId1, contributorUpdatedWithCristinId2);
-    var request = createRequest(userInput, importCandidate.getIdentifier());
-    handler.handleRequest(request, output, context);
-    var expectedNumberOfTimesPostRequestIsSent = 1;
-    var expectedBody =
-        List.of(
-            PiaUpdateRequest.toPiaRequest(
-                contributorUpdatedWithCristinId1, extractScopusId(importCandidate)),
-            PiaUpdateRequest.toPiaRequest(
-                contributorUpdatedWithCristinId2, extractScopusId(importCandidate)));
-    WireMock.verify(
-        expectedNumberOfTimesPostRequestIsSent,
-        postRequestedFor(urlEqualTo("/sentralimport/authors"))
-            .withRequestBody(WireMock.equalTo(expectedBody.toString())));
-  }
+            importCandidate,
+            updateContributorWithCristinId(
+                toContributor(contributorWithAuid), randomCristinPersonUri()));
 
-  @Test
-  void shouldContinueImportingEvenWhenPiaRestRespondsWithErrorCodes()
-      throws NotFoundException, IOException {
-    var auid = randomString();
-    var contributorWithAuid = createImportContributorWithAuid(auid, 1);
-    var importCandidate = createPersistedImportCandidate(List.of(contributorWithAuid));
-    var cristinId = randomCristinPersonUri();
-    var contributorUpdatedWithCristinId =
-        updateContributorWithCristinId(toContributor(contributorWithAuid), cristinId);
-    var userInput =
-        importCandidateWithContributors(importCandidate, contributorUpdatedWithCristinId);
-    var request = createRequest(userInput, importCandidate.getIdentifier());
-    mockBadRequestResponseFromPia();
-    handler.handleRequest(request, output, context);
+    handlerWithoutMappingTable.handleRequest(
+        createRequest(userInput, importCandidate.getIdentifier()), output, context);
+
     var response = GatewayResponse.fromOutputStream(output, PublicationResponse.class);
-    assertThat(response.getStatusCode(), is(equalTo(HTTP_CREATED)));
+    Assertions.assertThat(response.getStatusCode()).isEqualTo(HTTP_CREATED);
   }
 
   @Test
@@ -788,34 +874,24 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
         .orElseThrow();
   }
 
-  private PiaClientConfig createPiaConfig(WireMockRuntimeInfo wireMockRuntimeInfo) {
-    return new PiaClientConfig(
-        wireMockRuntimeInfo.getHttpsBaseUrl().replace("https://", ""),
-        SOME_USERNAME_KEY,
-        SOME_PIA_PASSWORD_KEY,
-        SOME_SECRETS_KEY_NAME,
-        WiremockHttpClient.create(),
-        setupPiaSecrets());
+  private ScopusMappingService scopusMappingServiceForTable(String tableName) {
+    return new ScopusMappingService(
+        new DynamoDbScopusMappingRepository(client, tableName), Clock.systemUTC());
   }
 
-  private SecretsReader setupPiaSecrets() {
-    var fakeSecretsManagerClient = new FakeSecretsManagerClient();
-    fakeSecretsManagerClient.putSecret(SOME_SECRETS_KEY_NAME, SOME_USERNAME_KEY, randomString());
-    fakeSecretsManagerClient.putSecret(
-        SOME_SECRETS_KEY_NAME, SOME_PIA_PASSWORD_KEY, randomString());
-    return new SecretsReader(fakeSecretsManagerClient);
+  private List<ScopusMappingHistoryEntry<ScopusAuthorMapping>> authorMappingHistory(
+      String scopusAuthorIdentifier) {
+    return scopusMappingService.findAuthorMappingHistory(
+        new ScopusAuthorIdentifier(scopusAuthorIdentifier));
   }
 
-  private void mockBadRequestResponseFromPia() {
-    stubFor(
-        WireMock.post(urlMatching("/sentralimport/authors"))
-            .willReturn(aResponse().withStatus(HttpURLConnection.HTTP_INTERNAL_ERROR)));
+  private Collection<ScopusAuthorMapping> currentAuthorMappings(String... scopusAuthorIdentifiers) {
+    var authors = Arrays.stream(scopusAuthorIdentifiers).map(ScopusAuthorIdentifier::new).toList();
+    return scopusMappingService.findCurrentMappings(authors, emptyList()).authorMappings().values();
   }
 
-  private void mockPostAuidWriting() {
-    stubFor(
-        WireMock.post(urlMatching("/sentralimport/authors"))
-            .willReturn(aResponse().withStatus(HttpURLConnection.HTTP_NO_CONTENT)));
+  private static URI cristinPersonUri(String cristinPersonIdentifier) {
+    return CristinUriGenerator.cristinPersonUri(randomUri(), cristinPersonIdentifier);
   }
 
   private Contributor updateContributorWithCristinId(
@@ -835,12 +911,22 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
   }
 
   private ImportContributor createImportContributorWithAuid(String auid, int sequence) {
-    return new ImportContributor(
-        identityWithAuid(auid), emptyList(), new RoleType(Role.CREATOR), sequence, false);
+    return createImportContributorWithAuid(auid, null, sequence);
   }
 
-  private Identity identityWithAuid(String auid) {
+  private ImportContributor createImportContributorWithAuid(
+      String auid, URI cristinId, int sequence) {
+    return new ImportContributor(
+        identityWithAuid(auid, cristinId),
+        emptyList(),
+        new RoleType(Role.CREATOR),
+        sequence,
+        false);
+  }
+
+  private Identity identityWithAuid(String auid, URI cristinId) {
     return new Identity.Builder()
+        .withId(cristinId)
         .withName(randomString())
         .withAdditionalIdentifiers(List.of(additionalIdentifierFromAuid(auid)))
         .build();
@@ -925,12 +1011,18 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
   private static InputStream createRequest(
       CreatePublicationRequest requestBody, SortableIdentifier identifier)
       throws JsonProcessingException {
+    return createRequest(requestBody, identifier, randomString());
+  }
+
+  private static InputStream createRequest(
+      CreatePublicationRequest requestBody, SortableIdentifier identifier, String username)
+      throws JsonProcessingException {
     var headers = Map.of(ACCEPT, ContentType.APPLICATION_JSON.getMimeType());
     var user = UserInstance.create(randomString(), randomUri());
     return new HandlerRequestBuilder<CreatePublicationRequest>(restApiMapper)
         .withHeaders(headers)
         .withPathParameters(Map.of("importCandidateIdentifier", identifier.toString()))
-        .withUserName(randomString())
+        .withUserName(username)
         .withBody(requestBody)
         .withCurrentCustomer(user.getCustomerId())
         .withAccessRights(user.getCustomerId(), AccessRight.MANAGE_IMPORT)
