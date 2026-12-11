@@ -18,8 +18,6 @@ import no.unit.nva.model.associatedartifacts.AssociatedArtifactList;
 import no.unit.nva.model.associatedartifacts.file.File;
 import no.unit.nva.model.associatedartifacts.file.InternalFile;
 import no.unit.nva.model.associatedartifacts.file.OpenFile;
-import no.unit.nva.publication.create.pia.ContributorUpdateService;
-import no.unit.nva.publication.create.pia.PiaClient;
 import no.unit.nva.publication.exception.NotAuthorizedException;
 import no.unit.nva.publication.exception.TransactionFailedException;
 import no.unit.nva.publication.model.business.PublishingRequestCase;
@@ -67,7 +65,7 @@ public class CreatePublicationFromImportCandidateHandler
   private final ResourceService publicationService;
   private final TicketService ticketService;
   private final ApprovalAssignmentServiceForImportCandidateFiles approvalService;
-  private final PiaClient piaClient;
+  private final ScopusAuthorMappingUpdater scopusAuthorMappingUpdater;
   private final AssociatedArtifactsMover associatedArtifactsMover;
 
   @JacocoGenerated
@@ -92,7 +90,8 @@ public class CreatePublicationFromImportCandidateHandler
             configs.s3Client(),
             configs.importCandidateStorageBucket(),
             configs.persistedStorageBucket());
-    this.piaClient = new PiaClient(configs.piaClientConfig());
+    this.scopusAuthorMappingUpdater =
+        new ScopusAuthorMappingUpdater(configs.scopusMappingService());
     this.ticketService = ticketService;
     this.approvalService = approvalService;
   }
@@ -143,6 +142,7 @@ public class CreatePublicationFromImportCandidateHandler
   private Publication createNvaPublicationFromImportCandidateAndUserInput(
       CreatePublicationRequest request, RequestInfo requestInfo, ImportCandidate databaseVersion)
       throws ApiGatewayException, ApprovalAssignmentException {
+    var curatorUsername = requestInfo.getUserName();
     var resourceToImport =
         ImportCandidateEnricher.createResourceToImport(requestInfo, request, databaseVersion);
 
@@ -153,8 +153,8 @@ public class CreatePublicationFromImportCandidateHandler
                 resourceToImport,
                 UserInstance.fromPublication(resourceToImport.toPublication()),
                 databaseVersion.getIdentifier(),
-                requestInfo.getUserName());
-    return finalizeImport(importedResource, databaseVersion);
+                curatorUsername);
+    return finalizeImport(importedResource, databaseVersion, curatorUsername);
   }
 
   private Resource importResource(
@@ -240,11 +240,11 @@ public class CreatePublicationFromImportCandidateHandler
 
   // FIXME: See NP-51007
   private Publication finalizeImport(
-      Resource importedResource, ImportCandidate rawImportCandidate) {
+      Resource importedResource, ImportCandidate rawImportCandidate, String curatorUsername) {
     var publication = importedResource.toPublication();
     associatedArtifactsMover.moveAssociatedArtifacts(publication, rawImportCandidate);
-    new ContributorUpdateService(piaClient)
-        .updatePiaContributors(importedResource, rawImportCandidate);
+    scopusAuthorMappingUpdater.saveCorrections(
+        importedResource, rawImportCandidate, curatorUsername);
     return publication;
   }
 
