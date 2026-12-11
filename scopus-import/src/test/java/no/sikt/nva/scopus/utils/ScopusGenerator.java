@@ -3,6 +3,7 @@ package no.sikt.nva.scopus.utils;
 import static java.util.Objects.nonNull;
 import static no.sikt.nva.scopus.ScopusConstants.ORCID_DOMAIN_URL;
 import static no.unit.nva.hamcrest.DoesNotHaveEmptyValues.doesNotHaveEmptyValuesIgnoringFieldsAndClasses;
+import static no.unit.nva.publication.testing.NumericIdentifierGenerator.randomNumericIdentifier;
 import static no.unit.nva.testutils.RandomDataGenerator.RANDOM;
 import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
 import static no.unit.nva.testutils.RandomDataGenerator.randomDoi;
@@ -288,7 +289,7 @@ public final class ScopusGenerator {
     var organization = randomOrganizationTp();
     var affiliationTp = new AffiliationTp();
     affiliationTp.setCountry(randomString());
-    affiliationTp.setAfid(randomString());
+    affiliationTp.setAfid(randomNumericIdentifier());
     affiliationTp.getOrganization().add(organization);
     return affiliationTp;
   }
@@ -377,7 +378,7 @@ public final class ScopusGenerator {
   public AuthorTp randomAuthorTp(int sequence) {
     var authorTp = new AuthorTp();
     authorTp.setOrcid(randomOrcid());
-    authorTp.setAuid(randomString());
+    authorTp.setAuid(randomNumericIdentifier());
     authorTp.setSeq(String.valueOf(sequence));
     PersonalnameType personalnameType = randomPersonalnameType();
     authorTp.setPreferredName(personalnameType);
@@ -577,7 +578,7 @@ public final class ScopusGenerator {
 
   public static AffiliationTp randomAffiliation() {
     AffiliationTp affiliationTp = new AffiliationTp();
-    affiliationTp.setAfid(randomString());
+    affiliationTp.setAfid(randomNumericIdentifier());
     affiliationTp.setAffiliationInstanceId(randomString());
     affiliationTp.setCountryAttribute(randomCountryAttribute());
     affiliationTp.setCountry(randomCountry());
@@ -855,6 +856,7 @@ public final class ScopusGenerator {
     var authorGroupTp = new AuthorGroupTp();
     generateContributorsForCollaborationTp(numberOfContributors, authorGroupTp);
     var affiliationTp = new AffiliationTp();
+    affiliationTp.setAfid(randomNumericIdentifier());
     affiliationTp.setCountry(randomString());
     authorGroupTp.setAffiliation(affiliationTp);
     var head = new HeadTp();
@@ -881,7 +883,7 @@ public final class ScopusGenerator {
     collaborationTp.setSeq(String.valueOf(contributorSequence + 1));
     authorGroupTp.getAuthorOrCollaboration().add(collaborationTp);
     var affiliationTp = new AffiliationTp();
-    affiliationTp.setAfid(randomString());
+    affiliationTp.setAfid(randomNumericIdentifier());
     affiliationTp.setCountry(NORWAY);
     authorGroupTp.setAffiliation(affiliationTp);
   }
@@ -913,7 +915,7 @@ public final class ScopusGenerator {
     authorTp.setIndexedName(indexedName);
     authorTp.setSurname(surname);
     authorTp.setGivenName(givenName);
-    authorTp.setAuid(randomString());
+    authorTp.setAuid(randomNumericIdentifier());
     authorTp.setSeq(String.valueOf(contributorSequence + 1));
     authorTp.setOrcid(randomPotentialOrcidUriString());
     authorGroup.setAffiliation(randomAffiliationTp());

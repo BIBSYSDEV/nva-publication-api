@@ -28,6 +28,7 @@ import no.unit.nva.model.Identity;
 import no.unit.nva.model.additionalidentifiers.AdditionalIdentifier;
 import no.unit.nva.model.role.Role;
 import no.unit.nva.model.role.RoleType;
+import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import nva.commons.core.StringUtils;
 
 public class ContributorExtractor {
@@ -37,12 +38,15 @@ public class ContributorExtractor {
   public static final String SCOPUS_AUID = "scopus-auid";
   public static final String FULL_NAME_PATTERN = "%s %s";
 
+  private final ScopusMappingService scopusMappingService;
   private final AffiliationGenerator affiliationGenerator;
   private final CristinPersonRetriever cristinPersonRetriever;
 
-  public ContributorExtractor(PiaConnection piaConnection, CristinConnection cristinConnection) {
-    this.affiliationGenerator = new AffiliationGenerator(piaConnection, cristinConnection);
-    this.cristinPersonRetriever = new CristinPersonRetriever(cristinConnection, piaConnection);
+  public ContributorExtractor(
+      ScopusMappingService scopusMappingService, CristinConnection cristinConnection) {
+    this.scopusMappingService = scopusMappingService;
+    this.affiliationGenerator = new AffiliationGenerator(cristinConnection);
+    this.cristinPersonRetriever = new CristinPersonRetriever(cristinConnection);
   }
 
   public ContributorsOrganizationsWrapper generateContributors(DocTp document) {
@@ -52,8 +56,11 @@ public class ContributorExtractor {
 
   public ContributorsOrganizationsWrapper generateContributors(
       List<CorrespondenceTp> correspondenceTps, List<AuthorGroupTp> authorGroupTps) {
-    var corporationsWithAuthors = affiliationGenerator.getCorporations(authorGroupTps);
-    var cristinPersons = cristinPersonRetriever.retrieveCristinPersons(authorGroupTps);
+    var scopusRecordMappings = ScopusRecordMappings.lookUp(scopusMappingService, authorGroupTps);
+    var corporationsWithAuthors =
+        affiliationGenerator.getCorporations(authorGroupTps, scopusRecordMappings);
+    var cristinPersons =
+        cristinPersonRetriever.retrieveCristinPersons(authorGroupTps, scopusRecordMappings);
     var correspondencePerson = getCorrespondencePerson(correspondenceTps);
 
     var allContributors =

@@ -16,20 +16,18 @@ import no.sikt.nva.scopus.paralleliseutils.ParallelizeListProcessing;
 public class CristinPersonRetriever {
 
   private final CristinConnection cristinConnection;
-  private final PiaConnection piaConnection;
 
-  public CristinPersonRetriever(CristinConnection cristinConnection, PiaConnection piaConnection) {
+  public CristinPersonRetriever(CristinConnection cristinConnection) {
     this.cristinConnection = cristinConnection;
-    this.piaConnection = piaConnection;
   }
 
   public Map<AuthorIdentifiers, CristinPerson> retrieveCristinPersons(
-      List<AuthorGroupTp> authorGroupTps) {
-    var scopusAuthors = getUniqueAuthors(authorGroupTps);
-    var scopusAuthorsMappedToCristinIdentifiers = getCristinIdentifiers(scopusAuthors);
-    var cristinPersonRepresentationContainingData =
-        getCristinPersons(scopusAuthorsMappedToCristinIdentifiers);
-    return onlyCristinPersons(cristinPersonRepresentationContainingData);
+      List<AuthorGroupTp> authorGroupTps, ScopusRecordMappings scopusRecordMappings) {
+    var cristinPersons =
+        ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
+            getUniqueAuthors(authorGroupTps),
+            authorIdentifiers -> findCristinPerson(authorIdentifiers, scopusRecordMappings));
+    return onlyCristinPersons(cristinPersons);
   }
 
   private static List<AuthorIdentifiers> getUniqueAuthors(List<AuthorGroupTp> authorGroupTps) {
@@ -52,38 +50,18 @@ public class CristinPersonRetriever {
                 CristinPersonContainer::authorIdentifiers, CristinPersonContainer::cristinPerson));
   }
 
-  private List<CristinPersonContainer> getCristinPersons(
-      List<CristinPersonContainer> scopusAuthorsMappedToCristinIdentifiers) {
-    return ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
-        scopusAuthorsMappedToCristinIdentifiers, this::getCristinPersonData);
-  }
-
-  private List<CristinPersonContainer> getCristinIdentifiers(
-      List<AuthorIdentifiers> scopusAuthors) {
-    return ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
-        scopusAuthors, this::retrieveCristinUri);
-  }
-
-  private CristinPersonContainer getCristinPersonData(
-      CristinPersonContainer cristinPersonContainer) {
+  private CristinPersonContainer findCristinPerson(
+      AuthorIdentifiers authorIdentifiers, ScopusRecordMappings scopusRecordMappings) {
     var cristinPerson =
-        cristinConnection.getCristinPersonByCristinId(cristinPersonContainer.cristinId());
-    if (cristinPerson.isEmpty() && nonNull(cristinPersonContainer.authorIdentifiers().orcid())) {
-      cristinPerson =
-          cristinConnection.getCristinPersonByOrcId(
-              cristinPersonContainer.authorIdentifiers().orcid());
-    }
-    return new CristinPersonContainer(
-        cristinPersonContainer.authorIdentifiers(),
-        cristinPersonContainer.cristinId(),
-        cristinPerson.orElse(null));
+        scopusRecordMappings
+            .cristinPerson(authorIdentifiers.scopusAuid())
+            .map(cristinConnection::cristinPersonId)
+            .flatMap(cristinConnection::getCristinPersonByCristinId)
+            .or(() -> findCristinPersonByOrcid(authorIdentifiers.orcid()));
+    return new CristinPersonContainer(authorIdentifiers, cristinPerson.orElse(null));
   }
 
-  private CristinPersonContainer retrieveCristinUri(AuthorIdentifiers authorIdentifiers) {
-    var cristinId =
-        Optional.ofNullable(authorIdentifiers.scopusAuid())
-            .flatMap(piaConnection::getCristinPersonIdentifier)
-            .orElse(null);
-    return new CristinPersonContainer(authorIdentifiers, cristinId, null);
+  private Optional<CristinPerson> findCristinPersonByOrcid(String orcid) {
+    return Optional.ofNullable(orcid).flatMap(cristinConnection::getCristinPersonByOrcId);
   }
 }
