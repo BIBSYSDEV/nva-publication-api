@@ -2,17 +2,14 @@ package no.sikt.nva.scopus;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static java.net.HttpURLConnection.HTTP_OK;
 import static java.util.Objects.nonNull;
 import static no.sikt.nva.scopus.ScopusConstants.ISSN_TYPE_ELECTRONIC;
 import static no.sikt.nva.scopus.ScopusConstants.ISSN_TYPE_PRINT;
 import static no.sikt.nva.scopus.ScopusConstants.ORCID_DOMAIN_URL;
-import static no.sikt.nva.scopus.conversion.PiaConnection.API_HOST;
 import static no.sikt.nva.scopus.conversion.files.ScopusFileConverter.CROSSREF_URI_ENV_VAR_NAME;
 import static no.sikt.nva.scopus.conversion.files.model.ContentVersion.VOR;
-import static no.sikt.nva.scopus.utils.ScopusGenerator.createWithOneAuthorGroupAndAffiliation;
 import static no.sikt.nva.scopus.utils.ScopusGenerator.randomYear;
 import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomCustomer;
 import static no.unit.nva.language.LanguageConstants.BOKMAAL;
@@ -67,7 +64,6 @@ import com.amazonaws.services.lambda.runtime.events.SQSEvent.MessageAttribute;
 import com.amazonaws.services.lambda.runtime.events.SQSEvent.SQSMessage;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import jakarta.xml.bind.JAXBElement;
@@ -81,7 +77,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -92,7 +87,6 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.xml.namespace.QName;
 import no.scopus.generated.AffiliationTp;
-import no.scopus.generated.AuthorGroupTp;
 import no.scopus.generated.AuthorTp;
 import no.scopus.generated.BibrecordTp;
 import no.scopus.generated.CitationTitleTp;
@@ -114,7 +108,6 @@ import no.scopus.generated.UpwOpenAccessType;
 import no.scopus.generated.YesnoAtt;
 import no.sikt.nva.scopus.conversion.ContributorExtractor;
 import no.sikt.nva.scopus.conversion.ContributorExtractor.ContributorsOrganizationsWrapper;
-import no.sikt.nva.scopus.conversion.PiaConnection;
 import no.sikt.nva.scopus.conversion.PublicationChannelConnection;
 import no.sikt.nva.scopus.conversion.PublicationInstanceCreator;
 import no.sikt.nva.scopus.conversion.files.ScopusFileConverter;
@@ -129,13 +122,9 @@ import no.sikt.nva.scopus.conversion.files.model.CrossrefResponse.Start;
 import no.sikt.nva.scopus.conversion.model.ImportCandidateSearchApiResponse;
 import no.sikt.nva.scopus.conversion.model.PublicationChannelResponse;
 import no.sikt.nva.scopus.conversion.model.PublicationChannelResponse.PublicationChannelHit;
-import no.sikt.nva.scopus.conversion.model.cristin.CristinPerson;
-import no.sikt.nva.scopus.conversion.model.pia.Author;
 import no.sikt.nva.scopus.update.ScopusUpdater;
 import no.sikt.nva.scopus.utils.ContentWrapper;
-import no.sikt.nva.scopus.utils.CristinGenerator;
 import no.sikt.nva.scopus.utils.LanguagesWrapper;
-import no.sikt.nva.scopus.utils.PiaResponseGenerator;
 import no.sikt.nva.scopus.utils.ScopusGenerator;
 import no.unit.nva.auth.uriretriever.AuthorizedBackendUriRetriever;
 import no.unit.nva.auth.uriretriever.UriRetriever;
@@ -153,7 +142,6 @@ import no.unit.nva.language.LanguageDescription;
 import no.unit.nva.model.Contributor;
 import no.unit.nva.model.Organization;
 import no.unit.nva.model.Publication;
-import no.unit.nva.model.additionalidentifiers.AdditionalIdentifierBase;
 import no.unit.nva.model.additionalidentifiers.ScopusIdentifier;
 import no.unit.nva.model.associatedartifacts.file.File;
 import no.unit.nva.model.contexttypes.Anthology;
@@ -227,7 +215,7 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   private static final String PUBLICATION_YEAR_FIELD_NAME = "year";
   private static final String FILENAME_EXPECTED_ABSTRACT_IN_0000469852 = "expectedAbstract.txt";
   private static final String SCOPUS_IMPORT_BUCKET = "SCOPUS_IMPORT_BUCKET";
-  public static final String HOST = new Environment().readEnv(PiaConnection.API_HOST);
+  public static final String HOST = new Environment().readEnv("API_HOST");
   private FakeS3Client s3Client;
   private S3Driver s3Driver;
   private ScopusHandler scopusHandler;
@@ -363,8 +351,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void shouldLogExceptionMessageWhenExceptionOccurs() {
     var logRecorder = LogRecorder.forRoot(ScopusHandlerTest.class);
 
-    createEmptyPiaMock();
-
     var event = createSqsEvent(randomString());
     var expectedMessage = randomString();
     s3Client = new FakeS3ClientThrowingException(expectedMessage);
@@ -385,8 +371,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldLogExceptionForUnexpectedError() {
     var logRecorder = LogRecorder.forRoot(ScopusHandlerTest.class);
-
-    createEmptyPiaMock();
     var event = createSqsEvent("invalid URI");
     var expectedMessage = "Unexpected error:";
     s3Client = new FakeS3ClientThrowingException(expectedMessage);
@@ -407,7 +391,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldExtractOnlyScopusIdentifierIgnoreAllOtherIdentifiersAndStoreItInPublication()
       throws IOException {
-    createEmptyPiaMock();
     var scopusIdentifier = getEid();
     var expectedAdditionalIdentifier = ScopusIdentifier.fromValue(scopusIdentifier);
     var event = createNewScopusPublicationEvent();
@@ -419,7 +402,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldPersistAssociatedCustomerWhenPersistingImportCandidate()
       throws IOException, NotFoundException {
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = scopusHandler.handleRequest(event, CONTEXT);
 
@@ -433,7 +415,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void shouldReturnImportCandidateWithoutAssociatedArtifactsWhenExceptionOccursFetchingFiles(
       WireMockRuntimeInfo wireMockRuntimeInfo) throws IOException {
     scopusData.getDocument().getMeta().setOpenAccess(randomOpenAccess(wireMockRuntimeInfo));
-    createEmptyPiaMock();
     mockBadRequestFetchingFilesFromXml(scopusData);
     var event = createNewScopusPublicationEvent();
     var importCandidate = scopusHandler.handleRequest(event, CONTEXT);
@@ -446,7 +427,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
       WireMockRuntimeInfo wireMockRuntimeInfo) throws IOException {
     scopusData.getDocument().getMeta().setOpenAccess(randomOpenAccess(wireMockRuntimeInfo));
     scopusData.getDocument().getMeta().setDoi(randomString());
-    createEmptyPiaMock();
     mockBadRequestFetchingFilesFromXml(scopusData);
     var expectedFilename = mockFetchCrossrefDoiResponse(scopusData, wireMockRuntimeInfo);
     var event = createNewScopusPublicationEvent();
@@ -463,7 +443,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
           WireMockRuntimeInfo wireMockRuntimeInfo) throws IOException {
     scopusData.getDocument().getMeta().setOpenAccess(randomOpenAccess(wireMockRuntimeInfo));
     scopusData.getDocument().getMeta().setDoi(randomString());
-    createEmptyPiaMock();
     mockBadRequestFetchingFilesFromXml(scopusData);
     mockBadRequestCrossrefDoiResponse(scopusData);
     var event = createNewScopusPublicationEvent();
@@ -474,7 +453,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractDoiAndPlaceItInsideReferenceObject() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createScopusGeneratorWithSpecificDoi(randomDoi());
     var expectedURI = Doi.fromDoiIdentifier(scopusData.getDocument().getMeta().getDoi()).getUri();
     var event = createNewScopusPublicationEvent();
@@ -484,7 +462,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldReturnPublicationWithMainTitle() throws IOException {
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var titleObject = extractTitle(scopusData);
     var expectedTitleString = expectedTitle(titleObject);
@@ -495,7 +472,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldConvertSpecifiedSupAndInfContentToString() throws IOException {
-    createEmptyPiaMock();
     scopusData =
         ScopusGenerator.createWithSpecifiedSupAndInfContent(createContentWithSupAndInfTags());
     var event = createNewScopusPublicationEvent();
@@ -510,7 +486,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationWithUnconfirmedPublicationContextWhenEventWithS3UriThatPointsToScopusXml()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -523,7 +498,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationWithUnconfirmedPublicationContextWhenEventS3UriScopusXmlWithValidIssn()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     scopusData.clearIssn();
     scopusData.addIssn(VALID_ISSN, ISSN_TYPE_PRINT);
@@ -537,7 +511,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldReturnPublicationWithUnconfirmedPublicationContextWhenScopusXmlWithInvalidIssn()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     scopusData.clearIssn();
     scopusData.addIssn(INVALID_ISSN, ISSN_TYPE_PRINT);
@@ -552,7 +525,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnDefaultPublicationContextWhenEventWithS3UriThatPointsToScopusXmlWithoutPrintIssn()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -565,7 +537,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationContextBookWithUnconfirmedPublisherWhenEventWithS3UriThatPointsToScopusXmlWithSrcTypeB()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.B);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -591,7 +562,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldReturnPublicationContextBookWithUnconfirmedPublisherWhenPublisherIsNull()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.B);
     removePublishers();
     var event = createNewScopusPublicationEvent();
@@ -608,7 +578,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationContextBookWithConfirmedPublisherWhenScopusXmlHasSrcTypeBandIsNotAChapter()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.B);
     var expectedPublisherName = randomString();
     scopusData.setPublishername(expectedPublisherName);
@@ -642,7 +611,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldReturnPublicationContextChapterWhenScopusXmlHasCitationTypeChEvenIfSrcTypeIsB()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.CH);
     scopusData.setSrcType(SourcetypeAtt.B);
     var expectedPublisherName = randomString();
@@ -660,7 +628,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationContextReportWithConfirmedPublisherWhenEventWithS3UriThatPointsToScopusXmlWithSrcTypeR()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.R);
     var expectedPublisherName = randomString();
     scopusData.setPublishername(expectedPublisherName);
@@ -688,7 +655,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationContextUnconfirmedBookSeriesWhenEventWithS3UriThatPointsToScopusXmlWithSrcTypeK()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.K);
     final var expectedYear = String.valueOf(randomYear());
     scopusData.setPublicationYear(expectedYear);
@@ -709,7 +675,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldReturnPublicationContextUnconfirmedJournalWhenSrcTypeIsPAndIssnExists()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.P);
     final var expectedYear = String.valueOf(randomYear());
     scopusData.setPublicationYear(expectedYear);
@@ -728,7 +693,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldReturnPublicationContextChapterWhenSrcTypeIsPAndIsbnExists() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.P);
     final var expectedYear = String.valueOf(randomYear());
     scopusData.setPublicationYear(expectedYear);
@@ -749,7 +713,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationContextConfirmedBookSeriesWhenEventWithS3UriThatPointsToScopusXmlWithSrcTypeK()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.K);
     final var expectedYear = String.valueOf(randomYear());
     scopusData.setPublicationYear(expectedYear);
@@ -780,7 +743,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void
       shouldReturnPublicationWithJournalWithOaAccessYearAsPublicationYearWhenEventWithS3UriThatPointsToScopusXmlWhereSourceTitleIsInNsd()
           throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var expectedYear = "2022";
     setOpenAccessEffectiveYear(expectedYear);
@@ -817,7 +779,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldReturnUnconfirmedJournalWhenBadResponseFromPublicationChannelApi() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var expectedYear = "2022";
     scopusData.setPublicationYear(expectedYear);
@@ -835,7 +796,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldThrowExceptionWhenSrcTypeIsNotSupported() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.X);
     var expectedMessage =
         String.format("Unsupported source type %s, in %s", getSrctype(), getEid());
@@ -848,7 +808,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldSaveErrorReportInS3ContainingTheOriginalFileName() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.X);
     var event = createNewScopusPublicationEvent();
     scopusHandler.handleRequest(event, CONTEXT);
@@ -858,7 +817,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldSaveSuccessReportInS3() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var event = createNewScopusPublicationEvent();
     var importCandidate = scopusHandler.handleRequest(event, CONTEXT);
@@ -868,7 +826,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractAuthorKeyWordsAsPlainText() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     scopusData.clearAuthorKeywords();
     scopusData.addAuthorKeyword(HARDCODED_EXPECTED_KEYWORD_1, LANGUAGE_ENG);
@@ -887,7 +844,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldHaveNoDuplicateContributors() throws IOException {
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = scopusHandler.handleRequest(event, CONTEXT);
     var contributors = importCandidate.getEntityDescription().contributors();
@@ -896,7 +852,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractPublicationDate() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedSrcType(SourcetypeAtt.J);
     var year = "1978";
     var month = "02";
@@ -915,7 +870,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractMainAbstract() throws IOException {
-    createEmptyPiaMock();
     var scopusFile = IoUtils.stringFromResources(Path.of(SCOPUS_XML_0000469852));
     var uri = s3Driver.insertFile(randomS3Path(), scopusFile);
     var event = createSqsEvent(uri);
@@ -929,7 +883,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldNotThrowExceptionWhenScopusXmlDoesNotContainAbstract() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createWithSpecifiedAbstract(null);
     var event = createNewScopusPublicationEvent();
     assertDoesNotThrow(() -> scopusHandler.handleRequest(event, CONTEXT));
@@ -937,7 +890,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractJournalArticleWhenScopusCitationTypeIsArticle() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.AR);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -948,7 +900,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractJournalArticleWhenScopusCitationTypeIsReview() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.RE);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -959,7 +910,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractJournalArticleWhenScopusCitationTypeIsEditorial() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.ED);
     var expectedIssue = String.valueOf(randomInteger());
     var expectedVolume = randomString();
@@ -976,7 +926,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractJournalArticleWhenScopusCitationTypeIsErratum() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.ER);
     var expectedIssue = String.valueOf(randomInteger());
     var expectedVolume = randomString();
@@ -993,7 +942,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractJournalLetterWhenScopusCitationTypeIsLetter() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.LE);
     var expectedIssue = String.valueOf(randomInteger());
     var expectedVolume = randomString();
@@ -1010,7 +958,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldExtractJournalArticleWhenScopusCitationTypeIsConferencePaperAndContextJournal()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.CP);
     scopusData.setSrcType(SourcetypeAtt.P);
     scopusData.clearIssn();
@@ -1031,7 +978,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldExtractChapterArticleWhenScopusCitationTypeIsConferencePaperAndContextChapter()
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.CP);
     scopusData.setSrcType(SourcetypeAtt.P);
     scopusData.clearIssn();
@@ -1057,7 +1003,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
       mode = Mode.EXCLUDE)
   void shouldNotCreatePublicationFromUnsupportedPublicationTypes(CitationtypeAtt citationtypeAtt)
       throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(citationtypeAtt);
     var eid = getEid();
     var event = createNewScopusPublicationEvent();
@@ -1074,8 +1019,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @Test
   void shouldNotCreateImportCandidateWhenMissingPublicationType() throws IOException {
     var logRecorder = LogRecorder.forRoot(ScopusHandlerTest.class);
-
-    createEmptyPiaMock();
     scopusData
         .getDocument()
         .getItem()
@@ -1096,7 +1039,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractCitationTypesToBookMonographPublicationInstance() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.BK);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -1107,7 +1049,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractCitationTypesToChapterArticlePublicationInstance() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.CH);
     var event = createNewScopusPublicationEvent();
     var publication = scopusHandler.handleRequest(event, CONTEXT);
@@ -1118,7 +1059,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldNotThrowExceptionWhenDoiInScopusIsNull() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.createScopusGeneratorWithSpecificDoi(null);
     var event = createNewScopusPublicationEvent();
     assertDoesNotThrow(() -> scopusHandler.handleRequest(event, CONTEXT));
@@ -1126,7 +1066,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
 
   @Test
   void shouldExtractVolumeIssueAndPageRange() throws IOException {
-    createEmptyPiaMock();
     scopusData = ScopusGenerator.create(CitationtypeAtt.AR);
     var expectedIssue = String.valueOf(randomInteger());
     var expectedVolume = randomString();
@@ -1145,7 +1084,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   @MethodSource("providedLanguagesAndExpectedOutput")
   void shouldExtractLanguage(List<LanguageDescription> languageCodes, URI expectedLanguageUri)
       throws IOException {
-    createEmptyPiaMock();
     scopusData =
         ScopusGenerator.createScopusGeneratorWithSpecificLanguage(
             new LanguagesWrapper(languageCodes));
@@ -1170,37 +1108,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
           actualContributorsSorted.get(contributorIndex).sequence(),
           is(Matchers.equalTo(contributorIndex + 1)));
     }
-  }
-
-  @Test
-  void shouldFetchCristinPersonAndOrganization() throws IOException {
-    scopusData = createWithOneAuthorGroupAndAffiliation(generateAuthorGroup());
-    var piaCristinIdAndAuthors = new HashMap<Integer, AuthorTp>();
-    var cristinAffiliationId = randomString();
-    mockAffiliationResponse(cristinAffiliationId, getAuthorGroup());
-    mockResponsesForAuthors(piaCristinIdAndAuthors, getAuthorGroup());
-    var event = createNewScopusPublicationEvent();
-    var publication = scopusHandler.handleRequest(event, CONTEXT);
-    publication
-        .getEntityDescription()
-        .contributors()
-        .forEach(
-            contributor -> hasBeenFetchedFromCristin(contributor, piaCristinIdAndAuthors.keySet()));
-  }
-
-  @Test
-  void shouldReturnAffiliationWithLabelsOnlyWhenNoResponseFromPia() throws IOException {
-    scopusData = generateScopusDataWithOneAffiliation();
-    var authorGroupTpList = new ArrayList<>(keepOnlyAuthorGroups());
-    var piaCristinAffiliationIdAndAuthors = new HashMap<String, AuthorGroupTp>();
-    authorGroupTpList.forEach(
-        group -> piaCristinAffiliationIdAndAuthors.put(randomString(), group));
-    piaCristinAffiliationIdAndAuthors.forEach((cristinOrganizationId, authorGroupTp) ->
-        generatePiaAffiliationsResponse(authorGroupTp, cristinOrganizationId));
-    var event = createNewScopusPublicationEvent();
-    var publication = scopusHandler.handleRequest(event, CONTEXT);
-    var actualContributors = publication.getEntityDescription().contributors();
-    actualContributors.forEach(ScopusHandlerTest::hasNoAffiliationWithId);
   }
 
   @Test
@@ -1233,34 +1140,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   }
 
   @Test
-  void shouldHandleCristinPersonBadRequest() throws IOException {
-    var authorTypes = keepOnlyTheAuthors();
-    var piaCristinIdAndAuthors = new HashMap<Integer, AuthorTp>();
-    authorTypes.forEach(authorTp -> piaCristinIdAndAuthors.put(randomInteger(), authorTp));
-    var authors = new ArrayList<List<Author>>();
-    mockCristinPersonBadRequest();
-    piaCristinIdAndAuthors.forEach(
-        (cristinId, authorTp) -> generatePiaAuthorResponse(authors, cristinId, authorTp));
-    var event = createNewScopusPublicationEvent();
-    assertDoesNotThrow(() -> scopusHandler.handleRequest(event, CONTEXT));
-  }
-
-  @Test
-  void shouldIgnoreCristinNumberThatIsNull() throws IOException {
-    var authorTypes = keepOnlyTheAuthors();
-    var authors = new ArrayList<List<Author>>();
-    authorTypes.forEach(
-        authorTp -> authors.add(PiaResponseGenerator.generateAuthors(authorTp.getAuid(), 0)));
-    authors.forEach(this::createPiaAuthorMock);
-    var event = createNewScopusPublicationEvent();
-    var publication = scopusHandler.handleRequest(event, CONTEXT);
-    var actualContributors = publication.getEntityDescription().contributors();
-    actualContributors.stream()
-        .filter(contributor -> isAuthor(contributor, authorTypes))
-        .forEach(contributor -> assertNull(contributor.identity().getId()));
-  }
-
-  @Test
   void shouldTryToPersistPublicationInDatabaseSeveralTimesWhenResourceServiceIsThrowingException()
       throws IOException {
     var fakeResourceServiceThrowingException = resourceServiceThrowingExceptionWhenSavingResource();
@@ -1283,7 +1162,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   void shouldMergeIncomingImportCandidateIntoExistingOneWhenScopusIdsMatch() throws IOException {
     var existingImportCandidate =
         importCandidateService.persistImportCandidate(randomImportCandidate());
-    createEmptyPiaMock();
     var scopusIdentifier = existingImportCandidate.getScopusIdentifier().orElseThrow();
     var uri =
         UriWrapper.fromHost(HOST)
@@ -1331,7 +1209,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
             scopusFileConverter,
             mockedSearchService(List.of(existingPublication)),
             contributorExtractor);
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = handler.handleRequest(event, CONTEXT);
 
@@ -1358,7 +1235,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
             scopusFileConverter,
             mockedSearchService(existingPublications),
             contributorExtractor);
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = handler.handleRequest(event, CONTEXT);
 
@@ -1382,7 +1258,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
             scopusFileConverter,
             mockedSearchServiceDoiLookup(existingPublications, doi, 200),
             contributorExtractor);
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = handler.handleRequest(event, CONTEXT);
 
@@ -1405,7 +1280,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
             scopusFileConverter,
             mockedSearchServiceDoiLookup(existingPublications, doi, 502),
             contributorExtractor);
-    createEmptyPiaMock();
     var event = createNewScopusPublicationEvent();
     var importCandidate = handler.handleRequest(event, CONTEXT);
 
@@ -1416,7 +1290,7 @@ class ScopusHandlerTest extends ResourcesLocalTest {
       List<Publication> publications, URI doi, int statusCode) {
     var hits = publications.stream().map(ScopusHandlerTest::toResourceWithId).toList();
     var searchUriWithoutDoi =
-        UriWrapper.fromHost(new Environment().readEnv(API_HOST))
+        UriWrapper.fromHost(HOST)
             .addChild("search")
             .addChild("resources")
             .addQueryParameter("doi", doi.toString())
@@ -1452,13 +1326,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
             resourcesService.createPublication(
                 UserInstance.create(randomString(), randomUri()), publication))
         .orElseThrow();
-  }
-
-  void hasBeenFetchedFromCristin(ImportContributor contributor, Set<Integer> cristinIds) {
-    var contributorId = contributor.identity().getId();
-    if (nonNull(contributorId)) {
-      assertThat(cristinIds, hasItem(toCristinIdentifier(contributorId)));
-    }
   }
 
   private static String toCrossrefResponse(UriWrapper downloadUrl) {
@@ -1635,10 +1502,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
     publishers.clear();
   }
 
-  private void mockAffiliationResponse(String cristinOrganizationId, AuthorGroupTp authorGroupTp) {
-    generatePiaAndCristinAffiliationResponse(authorGroupTp, cristinOrganizationId);
-  }
-
   private void hasAffiliationWithId(Contributor contributor, String cristinAffiliationId) {
     var affiliationIdList =
         contributor.affiliations().stream()
@@ -1649,34 +1512,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
     assertThat(
         affiliationIdList.toString(),
         containsString("cristin/organization/" + cristinAffiliationId));
-  }
-
-  private AuthorGroupTp generateAuthorGroup() {
-    var authorGroup = new AuthorGroupTp();
-    authorGroup.setAffiliation(randomAffiliation());
-    authorGroup.getAuthorOrCollaboration().addAll(randomAuthorTpList());
-    return authorGroup;
-  }
-
-  private List<Object> randomAuthorTpList() {
-    return IntStream.range(1, 6)
-        .boxed()
-        .map(i -> scopusData.randomAuthorTp(i))
-        .collect(Collectors.toList());
-  }
-
-  private AffiliationTp randomAffiliation() {
-    var affiliation = new AffiliationTp();
-    affiliation.setCountry("Norway");
-    affiliation.setAfid(randomString());
-    affiliation.setDptid(randomString());
-    return affiliation;
-  }
-
-  private void generatePiaAffiliationsResponse(
-      AuthorGroupTp authorGroupTp, String cristinOrganizationId) {
-    var affiliationList = PiaResponseGenerator.generateAffiliations(cristinOrganizationId);
-    createPiaAffiliationMock(affiliationList, authorGroupTp.getAffiliation().getAfid());
   }
 
   private ResourceService resourceServiceThrowingExceptionWhenSavingResource() {
@@ -1695,100 +1530,10 @@ class ScopusHandlerTest extends ResourcesLocalTest {
         List.of(createAffiliation(List.of("Some Name"))));
   }
 
-  private Integer toCristinIdentifier(URI contributorId) {
-    return nonNull(contributorId) ? Integer.parseInt(contributorId.toString().split("/")[3]) : null;
-  }
-
-  private void mockResponsesForAuthors(
-      HashMap<Integer, AuthorTp> piaCristinIdAndAuthors, AuthorGroupTp authorGroupTp) {
-    var ignore =
-        authorGroupTp.getAuthorOrCollaboration().stream()
-            .filter(author -> author instanceof AuthorTp)
-            .map(authorTp -> (AuthorTp) authorTp)
-            .map(author ->
-                attempt(() -> generatePersonResponse(piaCristinIdAndAuthors, author))
-                    .orElseThrow());
-  }
-
-  private AuthorTp generatePersonResponse(
-      HashMap<Integer, AuthorTp> piaCristinIdAndAuthors, AuthorTp authorTp) {
-    var cristinId = randomInteger();
-    piaCristinIdAndAuthors.put(cristinId, authorTp);
-    mockedPiaAuthorIdSearch(
-        authorTp.getAuid(),
-        PiaResponseGenerator.convertAuthorsToJson(
-            PiaResponseGenerator.generateAuthors(authorTp.getAuid(), cristinId)));
-    generateCristinPersonsResponse(new ArrayList<>(), cristinId);
-    return authorTp;
-  }
-
-  private List<AuthorGroupTp> keepOnlyAuthorGroups() {
-    return new ArrayList<>(
-        scopusData.getDocument().getItem().getItem().getBibrecord().getHead().getAuthorGroup());
-  }
-
-  private AuthorGroupTp getAuthorGroup() {
-    return scopusData
-        .getDocument()
-        .getItem()
-        .getItem()
-        .getBibrecord()
-        .getHead()
-        .getAuthorGroup()
-        .getFirst();
-  }
-
   private String extractSuccessReport() {
     var s3Driver = new S3Driver(s3Client, new Environment().readEnv(SCOPUS_IMPORT_BUCKET));
     var uri = s3Driver.listAllFiles(UnixPath.of("SUCCESS")).getFirst();
     return s3Driver.getFile(uri);
-  }
-
-  private void generateCristinPersonsResponse(
-      ArrayList<CristinPerson> cristinCristinPeople, Integer cristinId) {
-    var cristinPerson =
-        CristinGenerator.generateCristinPerson(
-            UriWrapper.fromUri("/cristin/person/" + cristinId.toString()).getUri(),
-            randomString(),
-            randomString());
-    cristinCristinPeople.add(cristinPerson);
-    mockCristinPerson(cristinId.toString(), CristinGenerator.convertPersonToJson(cristinPerson));
-  }
-
-  private void generatePiaAuthorResponse(
-      ArrayList<List<Author>> authors, Integer cristinId, AuthorTp authorTp) {
-    var authorList = PiaResponseGenerator.generateAuthors(authorTp.getAuid(), cristinId);
-    authors.add(authorList);
-    createPiaAuthorMock(authorList);
-  }
-
-  private void generatePiaAndCristinAffiliationResponse(
-      AuthorGroupTp authorGroupTp, String cristinOrganizationId) {
-    var affiliation =
-        PiaResponseGenerator.generateAffiliation(cristinOrganizationId, List.of(1).iterator());
-    createPiaAffiliationMock(List.of(affiliation), authorGroupTp.getAffiliation().getAfid());
-    generateCristinOrganizationResponse(affiliation.getUnitIdentifier());
-  }
-
-  private void generateCristinOrganizationResponse(String cristinOrganizationId) {
-    var cristinOrgUri =
-        UriWrapper.fromUri("cristin/organization/" + cristinOrganizationId).getUri();
-    var cristinOrganization =
-        CristinGenerator.generateCristinOrganization(cristinOrgUri, randomString());
-    var organization =
-        attempt(() -> CristinGenerator.convertOrganizationToJson(cristinOrganization))
-            .orElseThrow();
-    mockCristinOrganization(cristinOrganizationId, organization);
-    mockCustomerListResponse(cristinOrgUri);
-  }
-
-  private void mockCustomerListResponse(URI cristinOrganizationId) {
-    var customerList = new CustomerList(List.of(randomCustomer(cristinOrganizationId)));
-    var responseBody =
-        attempt(() -> JsonUtils.dtoObjectMapper.writeValueAsString(customerList)).orElseThrow();
-    stubFor(
-        WireMock.get(urlPathEqualTo("/customers"))
-            .willReturn(aResponse().withBody(responseBody).withStatus(HTTP_OK)));
   }
 
   private ContentWrapper createContentWithSupAndInfTags() {
@@ -1812,89 +1557,10 @@ class ScopusHandlerTest extends ResourcesLocalTest {
   }
 
   private Contributor getCorrespondingContributor(List<Contributor> actualPublicationContributors) {
-    createEmptyPiaMock();
     return actualPublicationContributors.stream()
         .filter(Contributor::correspondingAuthor)
         .findAny()
         .orElse(null);
-  }
-
-  private boolean isAuthor(ImportContributor contributor, Collection<AuthorTp> authorTypes) {
-    return authorTypes.stream().anyMatch(authorTp -> isEqualContributor(contributor, authorTp));
-  }
-
-  private boolean isEqualContributor(ImportContributor contributor, AuthorTp authorTp) {
-    var authorId =
-        contributor.identity().getAdditionalIdentifiers().stream()
-            .filter(additionalIdentifier ->
-                "scopus-auid".equalsIgnoreCase(additionalIdentifier.sourceName()))
-            .map(AdditionalIdentifierBase::value)
-            .collect(SingletonCollector.collectOrElse(""));
-    return authorTp.getAuid().equals(authorId);
-  }
-
-  private void mockCristinPerson(String cristinPersonId, String response) {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/cristin/person/" + cristinPersonId))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
-  }
-
-  private void mockCristinOrganization(String cristinId, String organization) {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/cristin/organization/" + cristinId))
-            .willReturn(aResponse().withBody(organization).withStatus(HTTP_OK)));
-  }
-
-  private void mockCristinPersonBadRequest() {
-    stubFor(
-        WireMock.get(urlMatching("/cristin/person/.*"))
-            .willReturn(aResponse().withStatus(HttpURLConnection.HTTP_BAD_REQUEST)));
-  }
-
-  private void createPiaAuthorMock(List<Author> author) {
-    var scopusId = author.getFirst().getExternalId();
-    var response = PiaResponseGenerator.convertAuthorsToJson(author);
-    mockedPiaAuthorIdSearch(scopusId, response);
-  }
-
-  private void createPiaAffiliationMock(
-      List<no.sikt.nva.scopus.conversion.model.pia.Affiliation> affiliationList,
-      String affiliationId) {
-    var response = PiaResponseGenerator.convertAffiliationsToJson(affiliationList);
-    mockedPiaAffiliationIdSearch(affiliationId, response);
-  }
-
-  private void createEmptyPiaMock() {
-    stubFor(
-        WireMock.get(urlMatching("/sentralimport/authors"))
-            .willReturn(aResponse().withBody("[]").withStatus(HTTP_OK)));
-  }
-
-  private void mockedPiaException() {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .willReturn(aResponse().withFault(Fault.MALFORMED_RESPONSE_CHUNK)));
-  }
-
-  private void mockedPiaBadRequest() {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .willReturn(aResponse().withStatus(HttpURLConnection.HTTP_BAD_REQUEST)));
-  }
-
-  private void mockedPiaAuthorIdSearch(String scopusId, String response) {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .withQueryParam("author_id", WireMock.equalTo("SCOPUS:" + scopusId))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
-  }
-
-  private void mockedPiaAffiliationIdSearch(String affiliationId, String response) {
-
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/orgs/matches"))
-            .withQueryParam("affiliation_id", WireMock.equalTo("SCOPUS:" + affiliationId))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
   }
 
   private AffiliationTp createAffiliation(List<Serializable> organizationName) {
@@ -1996,31 +1662,6 @@ class ScopusHandlerTest extends ResourcesLocalTest {
     return potentiallyMalformedOrcidString.contains(ORCID_DOMAIN_URL)
         ? potentiallyMalformedOrcidString
         : ORCID_DOMAIN_URL + potentiallyMalformedOrcidString;
-  }
-
-  private List<AuthorTp> keepOnlyTheAuthors() {
-    return keepOnlyTheCollaborationsAndAuthors().stream()
-        .filter(this::isAuthorTp)
-        .map(author -> (AuthorTp) author)
-        .collect(Collectors.toList());
-  }
-
-  private boolean isAuthorTp(Object object) {
-    return object instanceof AuthorTp;
-  }
-
-  private List<Object> keepOnlyTheCollaborationsAndAuthors() {
-    return scopusData
-        .getDocument()
-        .getItem()
-        .getItem()
-        .getBibrecord()
-        .getHead()
-        .getAuthorGroup()
-        .stream()
-        .map(AuthorGroupTp::getAuthorOrCollaboration)
-        .flatMap(Collection::stream)
-        .collect(Collectors.toList());
   }
 
   private SQSEvent createSqsEvent(String expectedObjectKey) {
