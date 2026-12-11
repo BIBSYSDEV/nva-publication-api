@@ -41,7 +41,7 @@ public class PermissionsTestUtils {
     var accessRights = new ArrayList<AccessRight>();
     accessRights.add(AccessRight.MANAGE_RESOURCES_ALL);
     accessRights.add(AccessRight.MANAGE_OWN_AFFILIATION);
-    accessRights.add(AccessRight.MANAGE_CHANNEL_CLAIMS);
+    accessRights.add(AccessRight.MANAGE_ALL_PROJECTS);
     return accessRights;
   }
 

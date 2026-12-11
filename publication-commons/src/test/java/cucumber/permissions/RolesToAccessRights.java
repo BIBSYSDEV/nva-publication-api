@@ -10,7 +10,7 @@ import static cucumber.permissions.PermissionsRole.NVI_CURATOR;
 import static cucumber.permissions.PermissionsRole.PUBLISHING_CURATOR;
 import static cucumber.permissions.PermissionsRole.SUPPORT_CURATOR;
 import static cucumber.permissions.PermissionsRole.THESIS_CURATOR;
-import static nva.commons.apigateway.AccessRight.MANAGE_CHANNEL_CLAIMS;
+import static nva.commons.apigateway.AccessRight.MANAGE_ALL_PROJECTS;
 import static nva.commons.apigateway.AccessRight.MANAGE_DEGREE;
 import static nva.commons.apigateway.AccessRight.MANAGE_DEGREE_EMBARGO;
 import static nva.commons.apigateway.AccessRight.MANAGE_DOI;
@@ -45,7 +45,7 @@ public final class RolesToAccessRights {
           Map.entry(
               EMBARGO_THESIS_CURATOR, Set.of(MANAGE_RESOURCES_STANDARD, MANAGE_DEGREE_EMBARGO)),
           Map.entry(
-              EDITOR, Set.of(MANAGE_OWN_AFFILIATION, MANAGE_RESOURCES_ALL, MANAGE_CHANNEL_CLAIMS)));
+              EDITOR, Set.of(MANAGE_OWN_AFFILIATION, MANAGE_RESOURCES_ALL, MANAGE_ALL_PROJECTS)));
 
   private RolesToAccessRights() {}
 }
