@@ -23,7 +23,6 @@ import java.time.Clock;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import no.unit.nva.commons.json.JsonUtils;
@@ -33,7 +32,6 @@ import no.unit.nva.model.Publication;
 import no.unit.nva.model.instancetypes.book.Textbook;
 import no.unit.nva.model.instancetypes.journal.JournalArticle;
 import no.unit.nva.publication.model.business.DoiRequest;
-import no.unit.nva.publication.model.business.Entity;
 import no.unit.nva.publication.model.business.Resource;
 import no.unit.nva.publication.model.storage.Dao;
 import no.unit.nva.publication.model.storage.DataCompressor;
@@ -204,11 +202,7 @@ class MigrationTests extends ResourcesLocalTest {
     publication.getEntityDescription().setMainTitle(trailingSpacesTitle);
     updatePublication(publication);
 
-    var entries =
-        resourceService
-            .scanResources(1000, START_FROM_BEGINNING, Collections.emptyList())
-            .getDatabaseEntries();
-    var key = getFirstKey(entries);
+    var key = scannedKeys().getFirst();
 
     resourceService.refreshResourcesByKeys(List.of(key));
 
@@ -217,14 +211,19 @@ class MigrationTests extends ResourcesLocalTest {
     assertEquals(title, migratedResource.getEntityDescription().getMainTitle());
   }
 
-  private Map<String, AttributeValue> getFirstKey(List<Entity> entries) {
-    var key = entries.getFirst().toDao().toDynamoFormat();
+  private List<Map<String, AttributeValue>> scannedKeys() {
+    return resourceService
+        .scanResourcesRaw(1000, START_FROM_BEGINNING, Collections.emptyList(), null, null)
+        .items()
+        .stream()
+        .map(MigrationTests::primaryKeyOf)
+        .toList();
+  }
 
-    key.keySet()
-        .removeIf(attributeKey ->
-            !Set.of(PRIMARY_KEY_PARTITION_KEY_NAME, PRIMARY_KEY_SORT_KEY_NAME)
-                .contains(attributeKey));
-    return key;
+  private static Map<String, AttributeValue> primaryKeyOf(Map<String, AttributeValue> item) {
+    return Map.of(
+        PRIMARY_KEY_PARTITION_KEY_NAME, item.get(PRIMARY_KEY_PARTITION_KEY_NAME),
+        PRIMARY_KEY_SORT_KEY_NAME, item.get(PRIMARY_KEY_SORT_KEY_NAME));
   }
 
   private static Stream<Resource> getResourceStream(
@@ -277,8 +276,6 @@ class MigrationTests extends ResourcesLocalTest {
   }
 
   private void migrateResources() {
-    var scanResources =
-        resourceService.scanResources(1000, START_FROM_BEGINNING, Collections.emptyList());
-    resourceService.refreshResources(scanResources.getDatabaseEntries());
+    resourceService.refreshResourcesByKeys(scannedKeys());
   }
 }
