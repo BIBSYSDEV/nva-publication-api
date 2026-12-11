@@ -4,7 +4,6 @@ import static java.util.Objects.nonNull;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 import no.scopus.generated.AuthorGroupTp;
 import no.scopus.generated.AuthorTp;
@@ -16,17 +15,17 @@ import no.sikt.nva.scopus.paralleliseutils.ParallelizeListProcessing;
 public class CristinPersonRetriever {
 
   private final CristinConnection cristinConnection;
-  private final PiaConnection piaConnection;
 
-  public CristinPersonRetriever(CristinConnection cristinConnection, PiaConnection piaConnection) {
+  public CristinPersonRetriever(CristinConnection cristinConnection) {
     this.cristinConnection = cristinConnection;
-    this.piaConnection = piaConnection;
   }
 
   public Map<AuthorIdentifiers, CristinPerson> retrieveCristinPersons(
-      List<AuthorGroupTp> authorGroupTps) {
-    var scopusAuthors = getUniqueAuthors(authorGroupTps);
-    var scopusAuthorsMappedToCristinIdentifiers = getCristinIdentifiers(scopusAuthors);
+      List<AuthorGroupTp> authorGroupTps, ScopusRecordMappings scopusRecordMappings) {
+    var scopusAuthorsMappedToCristinIdentifiers =
+        getUniqueAuthors(authorGroupTps).stream()
+            .map(authorIdentifiers -> withMappedCristinId(authorIdentifiers, scopusRecordMappings))
+            .toList();
     var cristinPersonRepresentationContainingData =
         getCristinPersons(scopusAuthorsMappedToCristinIdentifiers);
     return onlyCristinPersons(cristinPersonRepresentationContainingData);
@@ -58,12 +57,6 @@ public class CristinPersonRetriever {
         scopusAuthorsMappedToCristinIdentifiers, this::getCristinPersonData);
   }
 
-  private List<CristinPersonContainer> getCristinIdentifiers(
-      List<AuthorIdentifiers> scopusAuthors) {
-    return ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
-        scopusAuthors, this::retrieveCristinUri);
-  }
-
   private CristinPersonContainer getCristinPersonData(
       CristinPersonContainer cristinPersonContainer) {
     var cristinPerson =
@@ -79,10 +72,12 @@ public class CristinPersonRetriever {
         cristinPerson.orElse(null));
   }
 
-  private CristinPersonContainer retrieveCristinUri(AuthorIdentifiers authorIdentifiers) {
+  private CristinPersonContainer withMappedCristinId(
+      AuthorIdentifiers authorIdentifiers, ScopusRecordMappings scopusRecordMappings) {
     var cristinId =
-        Optional.ofNullable(authorIdentifiers.scopusAuid())
-            .flatMap(piaConnection::getCristinPersonIdentifier)
+        scopusRecordMappings
+            .cristinPerson(authorIdentifiers.scopusAuid())
+            .map(cristinConnection::cristinPersonId)
             .orElse(null);
     return new CristinPersonContainer(authorIdentifiers, cristinId, null);
   }

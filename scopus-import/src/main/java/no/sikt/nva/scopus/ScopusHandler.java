@@ -3,6 +3,7 @@ package no.sikt.nva.scopus;
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 import static no.sikt.nva.scopus.ScopusConstants.HTTP_CONNECT_TIMEOUT;
+import static no.unit.nva.publication.PublicationServiceConfig.DEFAULT_DYNAMODB_CLIENT;
 import static nva.commons.core.attempt.Try.attempt;
 
 import com.amazonaws.services.lambda.runtime.Context;
@@ -14,6 +15,7 @@ import java.io.StringReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpClient.Redirect;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.WeekFields;
@@ -27,7 +29,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import no.scopus.generated.DocTp;
 import no.sikt.nva.scopus.conversion.ContributorExtractor;
 import no.sikt.nva.scopus.conversion.CristinConnection;
-import no.sikt.nva.scopus.conversion.PiaConnection;
 import no.sikt.nva.scopus.conversion.PublicationChannelConnection;
 import no.sikt.nva.scopus.conversion.files.ScopusFileConverter;
 import no.sikt.nva.scopus.conversion.files.TikaUtils;
@@ -44,6 +45,8 @@ import no.unit.nva.model.additionalidentifiers.ScopusIdentifier;
 import no.unit.nva.publication.exception.CandidateAlreadyImportedException;
 import no.unit.nva.publication.model.business.Resource;
 import no.unit.nva.publication.s3imports.ImportResult;
+import no.unit.nva.publication.scopusmapping.adapter.dynamodb.DynamoDbScopusMappingRepository;
+import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.service.impl.ResourceService;
 import no.unit.nva.publication.service.impl.SearchService;
 import no.unit.nva.s3.S3Driver;
@@ -102,7 +105,7 @@ public class ScopusHandler implements RequestHandler<SQSEvent, ImportCandidate> 
         SearchService.create(
             new UriRetriever(),
             ResourceService.defaultService(new Environment().readEnv("RESOURCES_TABLE_NAME"))),
-        new ContributorExtractor(defaultPiaConnection(), defaultCristinConnection()));
+        new ContributorExtractor(defaultScopusMappingService(), defaultCristinConnection()));
   }
 
   public ScopusHandler(
@@ -205,8 +208,11 @@ public class ScopusHandler implements RequestHandler<SQSEvent, ImportCandidate> 
   }
 
   @JacocoGenerated
-  private static PiaConnection defaultPiaConnection() {
-    return new PiaConnection();
+  private static ScopusMappingService defaultScopusMappingService() {
+    var importCandidatesTableName = new Environment().readEnv("TABLE_NAME");
+    return new ScopusMappingService(
+        new DynamoDbScopusMappingRepository(DEFAULT_DYNAMODB_CLIENT, importCandidatesTableName),
+        Clock.systemUTC());
   }
 
   @JacocoGenerated

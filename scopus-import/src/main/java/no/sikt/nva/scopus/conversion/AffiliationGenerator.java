@@ -22,17 +22,18 @@ public class AffiliationGenerator {
 
   public static final String NORWEGIAN_LAND_CODE = "NO";
   public static final String OTHER_INSTITUTIONS = "Andre institusjoner";
-  private final PiaConnection piaConnection;
   private final CristinConnection cristinConnection;
 
-  public AffiliationGenerator(PiaConnection piaConnection, CristinConnection cristinConnection) {
-    this.piaConnection = piaConnection;
+  public AffiliationGenerator(CristinConnection cristinConnection) {
     this.cristinConnection = cristinConnection;
   }
 
   public List<AuthorGroupWithCristinOrganization> getCorporations(
-      List<AuthorGroupTp> authorGroupList) {
-    var corporations = getCorporationsIds(authorGroupList);
+      List<AuthorGroupTp> authorGroupList, ScopusRecordMappings scopusRecordMappings) {
+    var corporations =
+        authorGroupList.stream()
+            .map(authorGroup -> withMappedCristinOrganization(authorGroup, scopusRecordMappings))
+            .toList();
     return fillCristinOrganizationData(corporations);
   }
 
@@ -61,16 +62,12 @@ public class AffiliationGenerator {
     return list -> list.size() == 1 ? Optional.of(list.getFirst()) : Optional.empty();
   }
 
-  private List<AuthorGroupWithCristinOrganization> getCorporationsIds(
-      List<AuthorGroupTp> authorGroupList) {
-    return ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
-        authorGroupList, this::retrieveCristinId);
-  }
-
-  private AuthorGroupWithCristinOrganization retrieveCristinId(AuthorGroupTp authorGroupTp) {
+  private AuthorGroupWithCristinOrganization withMappedCristinOrganization(
+      AuthorGroupTp authorGroupTp, ScopusRecordMappings scopusRecordMappings) {
     var corporation = new AuthorGroupWithCristinOrganization();
     corporation.setScopusAuthors(authorGroupTp);
-    corporation.setCristinOrganizationId(getCristinOrganizationUri(authorGroupTp).orElse(null));
+    corporation.setCristinOrganizationId(
+        mappedCristinOrganizationId(authorGroupTp, scopusRecordMappings).orElse(null));
     return corporation;
   }
 
@@ -133,10 +130,12 @@ public class AffiliationGenerator {
             Collectors.collectingAndThen(Collectors.toList(), collectSingleEntryOrOptionalEmpty()));
   }
 
-  private Optional<URI> getCristinOrganizationUri(AuthorGroupTp authorGroup) {
+  private Optional<URI> mappedCristinOrganizationId(
+      AuthorGroupTp authorGroup, ScopusRecordMappings scopusRecordMappings) {
     return Optional.ofNullable(authorGroup)
         .map(AuthorGroupTp::getAffiliation)
         .map(AffiliationTp::getAfid)
-        .flatMap(piaConnection::fetchCristinOrganizationIdentifier);
+        .flatMap(scopusRecordMappings::cristinUnit)
+        .map(cristinConnection::cristinOrganizationId);
   }
 }

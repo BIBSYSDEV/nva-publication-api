@@ -2,14 +2,13 @@ package no.sikt.nva.scopus.conversion;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
-import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
 import static java.net.HttpURLConnection.HTTP_OK;
 import static no.sikt.nva.scopus.conversion.ContributorExtractor.SCOPUS_AUID;
 import static no.sikt.nva.scopus.utils.CristinGenerator.generateCristinOrganizationWithCountry;
 import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomCustomer;
+import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomNumericIdentifier;
 import static no.unit.nva.publication.testing.http.RandomPersonServiceResponse.randomUri;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
 import static no.unit.nva.testutils.RandomDataGenerator.randomString;
@@ -36,8 +35,10 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -55,7 +56,7 @@ import no.sikt.nva.scopus.conversion.model.cristin.CristinPerson;
 import no.sikt.nva.scopus.conversion.model.cristin.SearchOrganizationResponse;
 import no.sikt.nva.scopus.conversion.model.cristin.TypedValue;
 import no.sikt.nva.scopus.utils.CristinGenerator;
-import no.sikt.nva.scopus.utils.PiaResponseGenerator;
+import no.sikt.nva.scopus.utils.FakeScopusMappingRepository;
 import no.sikt.nva.scopus.utils.ScopusGenerator;
 import no.unit.nva.clients.CustomerList;
 import no.unit.nva.commons.json.JsonUtils;
@@ -66,14 +67,16 @@ import no.unit.nva.model.ContributorVerificationStatus;
 import no.unit.nva.model.Corporation;
 import no.unit.nva.model.Organization;
 import no.unit.nva.model.additionalidentifiers.AdditionalIdentifier;
-import no.unit.nva.stubs.FakeSecretsManagerClient;
+import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
+import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
 import no.unit.nva.stubs.WiremockHttpClient;
 import nva.commons.core.Environment;
 import nva.commons.core.SingletonCollector;
 import nva.commons.core.StringUtils;
 import nva.commons.core.paths.UriWrapper;
 import nva.commons.logutils.LogRecorder;
-import nva.commons.secrets.SecretsReader;
+import org.assertj.core.api.Assertions;
 import org.hamcrest.Matchers;
 import org.hamcrest.core.IsEqual;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,9 +86,6 @@ import org.junit.jupiter.api.Test;
 public class ContributorExtractorTest {
 
   private static final String ORCID_HOST_NAME = "orcid.org";
-  private static final String PIA_SECRET_NAME = "someSecretName";
-  private static final String PIA_USERNAME_SECRET_KEY = "someUserNameKey";
-  private static final String PIA_PASSWORD_SECRET_KEY = "somePasswordNameKey";
   private static final String USA = "United States of America";
   private static final String ENGLISH_ORGANIZATION_NAME = "Department of justice";
   private static final String CRISTIN_PERSON = "/cristin/person/";
@@ -98,7 +98,7 @@ public class ContributorExtractorTest {
   private static final String TWO_PARAMS_PATTERN = "/%s/%s";
 
   private CristinConnection cristinConnection;
-  private PiaConnection piaConnection;
+  private FakeScopusMappingRepository scopusMappingRepository;
   private URI cristinOrganisationIdFromFetchOrganisationResponse;
 
   @BeforeEach
@@ -108,11 +108,8 @@ public class ContributorExtractorTest {
     var httpClient = WiremockHttpClient.create();
     var environment = createEnvironment(wireMockRuntimeInfo);
 
-    var fakeSecretsManager = createFakeSecretsManager();
-    var secretsReader = new SecretsReader(fakeSecretsManager);
-
     cristinConnection = new CristinConnection(httpClient, environment, Duration.ofMillis(1));
-    piaConnection = new PiaConnection(httpClient, secretsReader, environment);
+    scopusMappingRepository = new FakeScopusMappingRepository();
   }
 
   @Test
@@ -188,7 +185,7 @@ public class ContributorExtractorTest {
     var document = new ScopusGenerator().createWithNumberOfContributorsFromCollaborationTp(1);
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var contributor =
         contributorExtractorFromDocument().generateContributors(document).contributors().stream()
@@ -202,13 +199,13 @@ public class ContributorExtractorTest {
   }
 
   @Test
-  void shouldCreateContributorByFetchingCristinPersonByOrcIdWhenNoResponseFromPia() {
+  void shouldCreateContributorByFetchingCristinPersonByOrcIdWhenAuthorHasNoMapping() {
     var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
     var orcId = getOrcidFromScopusDocument(document);
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
     var expectedContributorName = mockCristinPersonByOrcId(orcId);
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var contributor =
         contributorExtractorFromDocument().generateContributors(document).contributors().stream()
@@ -219,14 +216,14 @@ public class ContributorExtractorTest {
 
   @Test
   void shouldPreserveAuidWhenConvertingToNvaContributor() {
-    var auid = randomString();
+    var auid = randomNumericIdentifier();
     var expectedAdditionalIdentifier = new AdditionalIdentifier(SCOPUS_AUID, auid);
     var document =
         ScopusGenerator.createWithOneAuthorGroupAndAffiliation(createAuthorWithAuid(auid, "NO"))
             .getDocument();
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var nvaContributor =
         contributorExtractorFromDocument().generateContributors(document).contributors().getFirst();
@@ -238,7 +235,7 @@ public class ContributorExtractorTest {
 
   @Test
   void shouldPreserveAuidEvenWhenReplacingWithCristinContributor() {
-    var auid = randomString();
+    var auid = randomNumericIdentifier();
     var expectedAdditionalIdentifier = new AdditionalIdentifier(SCOPUS_AUID, auid);
     var document =
         ScopusGenerator.createWithOneAuthorGroupAndAffiliation(createAuthorWithAuid(auid, USA))
@@ -247,7 +244,7 @@ public class ContributorExtractorTest {
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
     mockCristinPersonWithoutAffiliation(authorTp);
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var nvaContributor =
         contributorExtractorFromDocument().generateContributors(document).contributors().getFirst();
@@ -312,7 +309,7 @@ public class ContributorExtractorTest {
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
     var cristinPerson = mockCristinPersonWithSingleActiveAffiliation(authorTp);
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var corporations =
         getCorporations(contributorExtractorFromDocument().generateContributors(document));
@@ -335,7 +332,7 @@ public class ContributorExtractorTest {
     var authorGroupTp = getAuthorGroup(document).getFirst();
 
     var cristinPerson = mockCristinPersonWithSingleActiveAffiliation(authorTp);
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     var contributor =
         contributorExtractorFromDocument().generateContributors(document).contributors().getFirst();
@@ -353,7 +350,7 @@ public class ContributorExtractorTest {
             .map(AuthorTp.class::cast)
             .toList();
 
-    getAuthorGroup(document).forEach(this::mockPiaAndCristinAffiliation);
+    getAuthorGroup(document).forEach(this::mockMappedCristinAffiliation);
 
     var contributors =
         contributorExtractorFromDocument().generateContributors(document).contributors();
@@ -382,8 +379,7 @@ public class ContributorExtractorTest {
 
     var document = generator.getDocument();
 
-    createEmptyPiaMock();
-    getAuthorGroup(document).forEach(this::mockPiaAndCristinAffiliation);
+    getAuthorGroup(document).forEach(this::mockMappedCristinAffiliation);
 
     var contributors =
         contributorExtractorFromDocument().generateContributors(document).contributors();
@@ -401,51 +397,103 @@ public class ContributorExtractorTest {
   }
 
   @Test
-  void shouldHandlePiaConnectionException() {
-    var logRecorder = LogRecorder.forClass(PiaConnection.class);
-    var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
-    var authorTp = getFirstAuthor(document);
-
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .withQueryParam("author_id", WireMock.equalTo("SCOPUS:" + authorTp.getAuid()))
-            .willReturn(aResponse().withStatus(HTTP_INTERNAL_ERROR)));
-
-    getAuthorGroup(document).forEach(this::mockPiaAndCristinAffiliation);
+  void shouldLookUpEveryAuthorAndAffiliationOfARecordInOneCall() {
+    var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(3).getDocument();
+    var authorGroups = getAuthorGroup(document);
+    authorGroups.forEach(this::mockMappedCristinAffiliation);
 
     contributorExtractorFromDocument().generateContributors(document);
 
-    assertThat(logRecorder.messages(), hasItem(containsString(PiaConnection.PIA_RESPONSE_ERROR)));
+    var expectedAuthors =
+        authorGroups.stream()
+            .flatMap(group -> group.getAuthorOrCollaboration().stream())
+            .map(AuthorTp.class::cast)
+            .map(author -> new ScopusAuthorIdentifier(author.getAuid()))
+            .toList();
+    var expectedAffiliations =
+        authorGroups.stream()
+            .map(group -> new ScopusAffiliationIdentifier(group.getAffiliation().getAfid()))
+            .toList();
+    Assertions.assertThat(scopusMappingRepository.lookups())
+        .singleElement()
+        .satisfies(lookup -> {
+          Assertions.assertThat(lookup.scopusAuthorIdentifiers())
+              .containsExactlyInAnyOrderElementsOf(expectedAuthors);
+          Assertions.assertThat(lookup.scopusAffiliationIdentifiers())
+              .containsExactlyInAnyOrderElementsOf(expectedAffiliations);
+        });
   }
 
   @Test
-  void shouldHandlePiaBadRequest() {
-    var logRecorder = LogRecorder.forClass(PiaConnection.class);
+  void shouldUseTheInstitutionWhenTheAffiliationIsMappedAtInstitutionLevel()
+      throws JsonProcessingException {
     var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
-    var authorTp = getFirstAuthor(document);
+    var authorGroupTp = getAuthorGroup(document).getFirst();
+    var institution = randomCristinInstitutionIdentifier();
+    var institutionId =
+        UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, institution))
+            .getUri();
+    scopusMappingRepository.addAffiliationMapping(
+        authorGroupTp.getAffiliation().getAfid(), institution);
+    var cristinInstitution =
+        new CristinOrganization(
+            institutionId,
+            randomUri(),
+            randomString(),
+            Collections.emptyList(),
+            "NO",
+            Map.of("nb", randomString()));
+    mockGetCristinOrganizationApiCall(
+        institution, CristinGenerator.convertOrganizationToJson(cristinInstitution));
 
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .withQueryParam("author_id", WireMock.equalTo("SCOPUS:" + authorTp.getAuid()))
-            .willReturn(aResponse().withStatus(HTTP_BAD_REQUEST)));
+    var result = contributorExtractorFromDocument().generateContributors(document);
 
-    getAuthorGroup(document).forEach(this::mockPiaAndCristinAffiliation);
+    Assertions.assertThat(result.topLevelOrgs()).containsExactly(institutionId);
+    Assertions.assertThat(getCorporations(result))
+        .singleElement()
+        .isInstanceOfSatisfying(
+            Organization.class,
+            organization -> Assertions.assertThat(organization.getId()).isEqualTo(institutionId));
+  }
 
-    contributorExtractorFromDocument().generateContributors(document);
+  @Test
+  void shouldTreatScopusIdentifiersThatAreNotNumbersAsUnmapped() {
+    var nonNumericAuid = "auid-" + randomString();
+    var document =
+        ScopusGenerator.createWithOneAuthorGroupAndAffiliation(
+                createAuthorWithAuid(nonNumericAuid, "NO"))
+            .getDocument();
+    var logRecorder = LogRecorder.forClass(ScopusRecordMappings.class);
 
-    assertThat(logRecorder.messages(), hasItem(containsString(PiaConnection.PIA_RESPONSE_ERROR)));
+    var contributor =
+        contributorExtractorFromDocument().generateContributors(document).contributors().stream()
+            .collect(SingletonCollector.collect());
+
+    Assertions.assertThat(contributor.identity().getId()).isNull();
+    Assertions.assertThat(scopusMappingRepository.lookups())
+        .singleElement()
+        .satisfies(lookup -> Assertions.assertThat(lookup.scopusAuthorIdentifiers()).isEmpty());
+    Assertions.assertThat(logRecorder.messages())
+        .anySatisfy(message -> Assertions.assertThat(message).contains(nonNumericAuid));
+  }
+
+  @Test
+  void shouldFailTheRecordWhenTheMappingLookupFails() {
+    var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
+    var lookupFailure = new IllegalStateException(randomString());
+    scopusMappingRepository.failEveryLookupWith(lookupFailure);
+
+    var contributorExtractor = contributorExtractorFromDocument();
+
+    Assertions.assertThatThrownBy(() -> contributorExtractor.generateContributors(document))
+        .isSameAs(lookupFailure);
   }
 
   @Test
   void
-      shouldCreateContributorAffiliationSearchingOrganizationNameWhenNoResponseFromPiaAndWhenCreatingFromAuthorTp() {
+      shouldCreateContributorAffiliationSearchingOrganizationNameWhenAffiliationHasNoMappingAndWhenCreatingFromAuthorTp() {
     var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
-    var authorTp = getFirstAuthor(document);
-    var authorGroupTp = getAuthorGroup(document).getFirst();
     var institutionName = getOrganizationName(document);
-
-    mockPiaAffiliationEmptyResponse(authorGroupTp.getAffiliation().getAfid());
-    mockPiaAuthorEmptyResponse(authorTp.getAuid());
 
     var organization = mockSearchOrganizationByNameResponse(institutionName);
 
@@ -462,14 +510,10 @@ public class ContributorExtractorTest {
 
   @Test
   void
-      shouldCreateContributorAffiliationSearchingAuthorGroupCountryWhenNoResponseFromPiaAndSearchingInstitutionByName() {
+      shouldCreateContributorAffiliationSearchingAuthorGroupCountryWhenAffiliationHasNoMappingAndSearchingInstitutionByName() {
     var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
-    var authorTp = getFirstAuthor(document);
     var authorGroupTp = getAuthorGroup(document).getFirst();
     var affiliationCountry = authorGroupTp.getAffiliation().getCountry();
-
-    mockPiaAffiliationEmptyResponse(authorGroupTp.getAffiliation().getAfid());
-    mockPiaAuthorEmptyResponse(authorTp.getAuid());
 
     var orgName = getOrganizationName(document);
     mockSearchOrganizationEmptyResponse(orgName);
@@ -494,7 +538,7 @@ public class ContributorExtractorTest {
     authorGroupTp.getAuthorOrCollaboration().clear();
     authorGroupTp.getAuthorOrCollaboration().add(new Object());
 
-    mockPiaAndCristinAffiliation(authorGroupTp);
+    mockMappedCristinAffiliation(authorGroupTp);
 
     assertThrows(
         IllegalArgumentException.class,
@@ -506,14 +550,13 @@ public class ContributorExtractorTest {
   @Test
   void shouldDeduplicateContributorsByOrcidAcrossMultipleAuthorGroups() {
     var sharedOrcid = randomString();
-    var sharedAuid = randomString();
+    var sharedAuid = randomNumericIdentifier();
 
     var authorGroup1 = createAuthorGroupWithAuthor(sharedAuid, sharedOrcid, "NO");
     var authorGroup2 = createAuthorGroupWithAuthor(sharedAuid, sharedOrcid, "SE");
 
-    mockPiaAuthorEmptyResponse(sharedAuid);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondenceTps = List.<CorrespondenceTp>of();
     var authorGroupTps = List.of(authorGroup1, authorGroup2);
@@ -531,7 +574,7 @@ public class ContributorExtractorTest {
 
   @Test
   void shouldDeduplicateContributorsBySequenceNumberWhenNoOrcid() {
-    var sharedAuid = randomString();
+    var sharedAuid = randomNumericIdentifier();
     var sequenceNumber = "1";
 
     var author1 = createAuthorWithoutOrcid(sharedAuid, sequenceNumber);
@@ -540,9 +583,8 @@ public class ContributorExtractorTest {
     var authorGroup1 = createAuthorGroupWithCustomAuthor(author1, "NO");
     var authorGroup2 = createAuthorGroupWithCustomAuthor(author2, "SE");
 
-    mockPiaAuthorEmptyResponse(sharedAuid);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondenceTps = List.<CorrespondenceTp>of();
     var authorGroupTps = List.of(authorGroup1, authorGroup2);
@@ -561,7 +603,7 @@ public class ContributorExtractorTest {
   @Test
   void shouldNotMergeAffiliationsWhenContributorHasCristinId() {
     var sharedOrcid = randomString();
-    var sharedAuid = randomString();
+    var sharedAuid = randomNumericIdentifier();
 
     var authorGroup1 = createAuthorGroupWithAuthor(sharedAuid, sharedOrcid, "NO");
     var authorGroup2 = createAuthorGroupWithAuthor(sharedAuid, sharedOrcid, "SE");
@@ -569,8 +611,8 @@ public class ContributorExtractorTest {
     var firstAuthor = (AuthorTp) authorGroup1.getAuthorOrCollaboration().getFirst();
 
     mockCristinPersonWithSingleActiveAffiliation(firstAuthor);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondenceTps = List.<CorrespondenceTp>of();
     var authorGroupTps = List.of(authorGroup1, authorGroup2);
@@ -585,7 +627,7 @@ public class ContributorExtractorTest {
 
   @Test
   void shouldMergeAffiliationsOnlyForNonCristinContributors() {
-    var sharedAuid = randomString();
+    var sharedAuid = randomNumericIdentifier();
     var sequenceNumber = "1";
 
     var author1 = createAuthorWithoutOrcid(sharedAuid, sequenceNumber);
@@ -594,9 +636,8 @@ public class ContributorExtractorTest {
     var authorGroup1 = createAuthorGroupWithCustomAuthor(author1, "NO");
     var authorGroup2 = createAuthorGroupWithCustomAuthor(author2, "SE");
 
-    mockPiaAuthorEmptyResponse(sharedAuid);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondenceTps = List.<CorrespondenceTp>of();
     var authorGroupTps = List.of(authorGroup1, authorGroup2);
@@ -614,7 +655,7 @@ public class ContributorExtractorTest {
   @Test
   void
       shouldDeduplicateContributorWhenContributorIsPresentInMultipleAuthorGroupsAndCorrespondence() {
-    var contributorScopusIdentifier = randomString();
+    var contributorScopusIdentifier = randomNumericIdentifier();
 
     var givenName = randomString();
     var surname = randomString();
@@ -626,9 +667,8 @@ public class ContributorExtractorTest {
     var authorGroup1 = createAuthorGroupWithCustomAuthor(author1, randomString());
     var authorGroup2 = createAuthorGroupWithCustomAuthor(author2, randomString());
 
-    mockPiaAuthorEmptyResponse(contributorScopusIdentifier);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondence = new CorrespondenceTp();
     correspondence.setAffiliation(randomAffiliation(randomString()));
@@ -646,7 +686,7 @@ public class ContributorExtractorTest {
 
   @Test
   void shouldKeepOrcIdWhenDeduplicatingContributorAndOnlyOneHasOrcId() {
-    var contributorScopusIdentifier = randomString();
+    var contributorScopusIdentifier = randomNumericIdentifier();
 
     var givenName = randomString();
     var surname = randomString();
@@ -658,9 +698,8 @@ public class ContributorExtractorTest {
     var authorGroup1 = createAuthorGroupWithCustomAuthor(author1, randomString());
     var authorGroup2 = createAuthorGroupWithCustomAuthor(author2, randomString());
 
-    mockPiaAuthorEmptyResponse(contributorScopusIdentifier);
-    mockPiaAndCristinAffiliation(authorGroup1);
-    mockPiaAndCristinAffiliation(authorGroup2);
+    mockMappedCristinAffiliation(authorGroup1);
+    mockMappedCristinAffiliation(authorGroup2);
 
     var correspondence = new CorrespondenceTp();
     correspondence.setAffiliation(randomAffiliation(randomString()));
@@ -748,7 +787,7 @@ public class ContributorExtractorTest {
 
   private static AuthorTp createRandomAuthorTp() {
     var authorTp = new AuthorTp();
-    authorTp.setAuid(randomString());
+    authorTp.setAuid(randomNumericIdentifier());
     authorTp.setSeq(String.valueOf(1));
     var personalnameType = personalnameType(randomString(), randomString());
     authorTp.setPreferredName(personalnameType);
@@ -756,14 +795,6 @@ public class ContributorExtractorTest {
     authorTp.setGivenName(personalnameType.getGivenName());
     authorTp.setSurname(personalnameType.getSurname());
     return authorTp;
-  }
-
-  private void mockPiaAffiliationEmptyResponse(String afid) {
-    var response = PiaResponseGenerator.convertAffiliationsToJson(List.of());
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/orgs/matches"))
-            .withQueryParam("affiliation_id", WireMock.equalTo("SCOPUS:" + afid))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
   }
 
   private CristinOrganization mockSearchOrganizationByNameResponse(String organizationName) {
@@ -794,26 +825,12 @@ public class ContributorExtractorTest {
             .willReturn(aResponse().withBody(responseBody).withStatus(HTTP_OK)));
   }
 
-  private void createEmptyPiaMock() {
-    stubFor(
-        WireMock.get(urlMatching("/sentralimport/authors"))
-            .willReturn(aResponse().withBody("[]").withStatus(HTTP_OK)));
-  }
-
-  private void mockPiaAuthorEmptyResponse(String auid) {
-    var response = PiaResponseGenerator.convertAuthorsToJson(List.of());
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .withQueryParam("author_id", WireMock.equalTo("SCOPUS:" + auid))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
-  }
-
   private void assertThatContributorHasCorrectCristinPersonData(
-      ImportContributor contributor, Map<CristinPerson, AuthorTp> piaCristinIdAndAuthors) {
+      ImportContributor contributor, Map<CristinPerson, AuthorTp> cristinPersonsAndAuthors) {
     var actualCristinId = contributor.identity().getId();
     assertThat(actualCristinId, hasProperty("path", containsString("/cristin/person")));
     var expectedCristinPerson =
-        getPersonByCristinNumber(piaCristinIdAndAuthors.keySet(), actualCristinId).orElseThrow();
+        getPersonByCristinNumber(cristinPersonsAndAuthors.keySet(), actualCristinId).orElseThrow();
     var expectedName = calculateExpectedNameFromCristinPerson(expectedCristinPerson);
 
     assertThat(contributor.identity().getName(), is(IsEqual.equalTo(expectedName)));
@@ -906,37 +923,43 @@ public class ContributorExtractorTest {
         .findFirst();
   }
 
-  private FakeSecretsManagerClient createFakeSecretsManager() {
-    var fakeSecretsManager = new FakeSecretsManagerClient();
-    fakeSecretsManager.putSecret(PIA_SECRET_NAME, PIA_USERNAME_SECRET_KEY, randomString());
-    fakeSecretsManager.putSecret(PIA_SECRET_NAME, PIA_PASSWORD_SECRET_KEY, randomString());
-    return fakeSecretsManager;
-  }
-
   private Environment createEnvironment(WireMockRuntimeInfo wireMockRuntimeInfo) {
     var environment = mock(Environment.class);
     var baseUrl = wireMockRuntimeInfo.getHttpsBaseUrl().replace("https://", "");
     when(environment.readEnv("API_HOST")).thenReturn(baseUrl);
-    when(environment.readEnv("PIA_REST_API")).thenReturn(baseUrl);
-    when(environment.readEnv("PIA_USERNAME_KEY")).thenReturn(PIA_USERNAME_SECRET_KEY);
-    when(environment.readEnv("PIA_PASSWORD_KEY")).thenReturn(PIA_PASSWORD_SECRET_KEY);
-    when(environment.readEnv("PIA_SECRETS_NAME")).thenReturn(PIA_SECRET_NAME);
     return environment;
   }
 
-  private void mockPiaAndCristinAffiliation(AuthorGroupTp authorGroupTp) {
-    var cristinOrgId = randomInteger().toString();
-    var affiliation = PiaResponseGenerator.generateAffiliation(cristinOrgId, List.of(1).iterator());
-    createPiaAffiliationMock(List.of(affiliation), authorGroupTp.getAffiliation().getAfid());
-    generateCristinOrganizationResponse(affiliation.getUnitIdentifier(), authorGroupTp);
+  private static String randomCristinInstitutionIdentifier() {
+    return "%d.0.0.0".formatted(randomInteger(10_000) + 1);
+  }
+
+  private static String randomCristinUnitIdentifier() {
+    return "%d.%d.%d.0"
+        .formatted(randomInteger(10_000) + 1, randomInteger(100) + 1, randomInteger(100));
+  }
+
+  private String mapAffiliationToRandomCristinUnit(AuthorGroupTp authorGroupTp) {
+    var cristinUnitIdentifier = randomCristinUnitIdentifier();
+    scopusMappingRepository.addAffiliationMapping(
+        authorGroupTp.getAffiliation().getAfid(), cristinUnitIdentifier);
+    return cristinUnitIdentifier;
+  }
+
+  private String mapAuthorToRandomCristinPerson(AuthorTp authorTp) {
+    var cristinPersonIdentifier = randomNumericIdentifier();
+    scopusMappingRepository.addAuthorMapping(authorTp.getAuid(), cristinPersonIdentifier);
+    return cristinPersonIdentifier;
+  }
+
+  private void mockMappedCristinAffiliation(AuthorGroupTp authorGroupTp) {
+    var cristinUnitIdentifier = mapAffiliationToRandomCristinUnit(authorGroupTp);
+    generateCristinOrganizationResponse(cristinUnitIdentifier, authorGroupTp);
   }
 
   private void mockNorwegianCristinOrganization(AuthorGroupTp authorGroupTp)
       throws JsonProcessingException {
-    var affiliation =
-        PiaResponseGenerator.generateAffiliation(randomInteger().toString(), List.of(1).iterator());
-    var cristinOrgId = affiliation.getUnitIdentifier();
-    createPiaAffiliationMock(List.of(affiliation), authorGroupTp.getAffiliation().getAfid());
+    var cristinOrgId = mapAffiliationToRandomCristinUnit(authorGroupTp);
 
     var cristinOrgUri =
         UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrgId))
@@ -950,10 +973,7 @@ public class ContributorExtractorTest {
 
   private void mockOtherCristinOrganization(AuthorGroupTp authorGroupTp)
       throws JsonProcessingException {
-    var cristinOrgId = randomInteger().toString();
-    var affiliation = PiaResponseGenerator.generateAffiliation(cristinOrgId, List.of(1).iterator());
-
-    createPiaAffiliationMock(List.of(affiliation), authorGroupTp.getAffiliation().getAfid());
+    var cristinOrgId = mapAffiliationToRandomCristinUnit(authorGroupTp);
 
     var cristinOrgUri =
         UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrgId))
@@ -1001,8 +1021,7 @@ public class ContributorExtractorTest {
   }
 
   private void mockCristinOrganizationBadRequest(AuthorGroupTp authorGroupTp) {
-    var cristinOrgId = randomInteger();
-    mockSearchPiaAuthorBadRequest(authorGroupTp.getAffiliation().getAfid());
+    var cristinOrgId = mapAffiliationToRandomCristinUnit(authorGroupTp);
     stubFor(
         WireMock.get(
                 urlPathEqualTo(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrgId)))
@@ -1020,31 +1039,6 @@ public class ContributorExtractorTest {
             .willReturn(aResponse().withBody(responseBody).withStatus(HTTP_OK)));
   }
 
-  private void mockPiaAuthorResponse(String auid, Integer cristinId) {
-    var authorList = PiaResponseGenerator.generateAuthors(auid, cristinId);
-    var response = PiaResponseGenerator.convertAuthorsToJson(authorList);
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/authors"))
-            .withQueryParam("author_id", WireMock.equalTo("SCOPUS:" + auid))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
-  }
-
-  private void mockSearchPiaAuthorBadRequest(String afid) {
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/orgs/matches"))
-            .withQueryParam("affiliation_id", WireMock.equalTo("SCOPUS:" + afid))
-            .willReturn(aResponse().withStatus(HTTP_BAD_REQUEST)));
-  }
-
-  private void createPiaAffiliationMock(
-      List<no.sikt.nva.scopus.conversion.model.pia.Affiliation> affiliations, String afid) {
-    var response = PiaResponseGenerator.convertAffiliationsToJson(affiliations);
-    stubFor(
-        WireMock.get(urlPathEqualTo("/sentralimport/orgs/matches"))
-            .withQueryParam("affiliation_id", WireMock.equalTo("SCOPUS:" + afid))
-            .willReturn(aResponse().withBody(response).withStatus(HTTP_OK)));
-  }
-
   private void mockGetCristinPersonApiCall(String cristinId, String response) {
     stubFor(
         WireMock.get(urlPathEqualTo(CRISTIN_PERSON + cristinId))
@@ -1053,42 +1047,36 @@ public class ContributorExtractorTest {
   }
 
   private void mockCristinPersonWithoutAffiliation(AuthorTp authorTp) {
-    var cristinId = randomInteger();
+    var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithoutAffiliations(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId.toString()).getUri(),
+            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
             randomString(),
             randomString());
 
-    mockPiaAuthorResponse(authorTp.getAuid(), cristinId);
-    mockGetCristinPersonApiCall(
-        cristinId.toString(), CristinGenerator.convertPersonToJson(cristinPerson));
+    mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
   }
 
   private void mockCristinPersonWithoutOrcId(AuthorTp authorTp) {
-    var cristinId = randomInteger();
+    var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithoutOrcId(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId.toString()).getUri(),
+            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
             randomString(),
             randomString());
 
-    mockPiaAuthorResponse(authorTp.getAuid(), cristinId);
-    mockGetCristinPersonApiCall(
-        cristinId.toString(), CristinGenerator.convertPersonToJson(cristinPerson));
+    mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
   }
 
   private CristinPerson mockCristinPersonWithSingleActiveAffiliation(AuthorTp authorTp) {
-    var cristinId = randomInteger();
+    var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithSingleActiveAffiliation(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId.toString()).getUri(),
+            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
             randomString(),
             randomString());
 
-    mockPiaAuthorResponse(authorTp.getAuid(), cristinId);
-    mockGetCristinPersonApiCall(
-        cristinId.toString(), CristinGenerator.convertPersonToJson(cristinPerson));
+    mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
 
     return cristinPerson;
   }
@@ -1197,12 +1185,13 @@ public class ContributorExtractorTest {
 
   private static AffiliationTp randomAffiliation(String country) {
     var affiliationTp = new AffiliationTp();
-    affiliationTp.setAfid(randomString());
+    affiliationTp.setAfid(randomNumericIdentifier());
     affiliationTp.setCountry(country);
     return affiliationTp;
   }
 
   private ContributorExtractor contributorExtractorFromDocument() {
-    return new ContributorExtractor(piaConnection, cristinConnection);
+    return new ContributorExtractor(
+        new ScopusMappingService(scopusMappingRepository, Clock.systemUTC()), cristinConnection);
   }
 }

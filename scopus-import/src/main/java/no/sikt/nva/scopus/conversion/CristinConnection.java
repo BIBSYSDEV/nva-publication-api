@@ -28,6 +28,8 @@ import no.sikt.nva.scopus.conversion.model.cristin.CristinPerson;
 import no.sikt.nva.scopus.conversion.model.cristin.SearchOrganizationResponse;
 import no.unit.nva.commons.json.JsonUtils;
 import no.unit.nva.expansion.model.cristin.CristinOrganization;
+import no.unit.nva.publication.scopusmapping.domain.CristinOrganizationIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import nva.commons.core.Environment;
 import nva.commons.core.JacocoGenerated;
 import nva.commons.core.attempt.Failure;
@@ -45,6 +47,7 @@ public class CristinConnection {
   private static final String PERSON = "person";
   private static final Logger logger = LoggerFactory.getLogger(CristinConnection.class);
   private static final String API_HOST = "API_HOST";
+  private static final String HTTPS_SCHEME = "https://";
   private static final String ORGANIZATION = "organization";
   private static final String APPLICATION_JSON = "application/json";
   private static final String QUERY = "query";
@@ -73,6 +76,17 @@ public class CristinConnection {
         HttpClient.newBuilder().connectTimeout(HTTP_CONNECT_TIMEOUT).build(),
         new Environment(),
         DEFAULT_RETRY_INTERVAL);
+  }
+
+  public URI cristinPersonId(CristinPersonIdentifier cristinPersonIdentifier) {
+    return cristinApi().addChild(PERSON).addChild(cristinPersonIdentifier.value()).getUri();
+  }
+
+  public URI cristinOrganizationId(CristinOrganizationIdentifier cristinOrganizationIdentifier) {
+    return cristinApi()
+        .addChild(ORGANIZATION)
+        .addChild(cristinOrganizationIdentifier.value())
+        .getUri();
   }
 
   public Optional<CristinPerson> getCristinPersonByCristinId(URI cristinPersonId) {
@@ -117,19 +131,18 @@ public class CristinConnection {
   }
 
   private URI constructSearchCristinOrganizationUri(String organization) {
-    return UriWrapper.fromUri(PiaConnection.HTTPS_SCHEME + environment.readEnv(API_HOST))
-        .addChild(CRISTIN)
-        .addChild(ORGANIZATION)
-        .addQueryParameter(QUERY, organization)
-        .getUri();
+    return cristinApi().addChild(ORGANIZATION).addQueryParameter(QUERY, organization).getUri();
   }
 
   private URI createCristinPersonUri(String orcId) {
-    return UriWrapper.fromUri(PiaConnection.HTTPS_SCHEME + environment.readEnv(API_HOST))
-        .addChild(CRISTIN)
+    return cristinApi()
         .addChild(PERSON)
         .addChild(UriWrapper.fromUri(orcId).getLastPathElement())
         .getUri();
+  }
+
+  private UriWrapper cristinApi() {
+    return UriWrapper.fromUri(HTTPS_SCHEME + environment.readEnv(API_HOST)).addChild(CRISTIN);
   }
 
   private CristinOrganization loggExceptionAndReturnNull(Failure<CristinOrganization> failure) {

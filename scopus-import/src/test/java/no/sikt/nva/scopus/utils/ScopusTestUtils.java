@@ -1,6 +1,7 @@
 package no.sikt.nva.scopus.utils;
 
 import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
+import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
 import static no.unit.nva.testutils.RandomDataGenerator.randomString;
 import static no.unit.nva.testutils.RandomDataGenerator.randomUri;
 
@@ -32,6 +33,11 @@ public class ScopusTestUtils {
         new CustomerDto.RightsRetentionStrategy(randomString(), RandomDataGenerator.randomUri()),
         randomBoolean(),
         randomString());
+  }
+
+  /** A random AUID, AFID or Cristin person number: digits without leading zeros. */
+  public static String randomNumericIdentifier() {
+    return String.valueOf(randomInteger(Integer.MAX_VALUE - 1) + 1);
   }
 
   public static CristinOrganization randomCristinOrganization() {
