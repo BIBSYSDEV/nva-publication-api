@@ -18,6 +18,7 @@ import static no.unit.nva.publication.create.CreatePublicationFromImportCandidat
 import static no.unit.nva.publication.create.CreatePublicationFromImportCandidateHandler.RESOURCE_IS_MISSING_SCOPUS_IDENTIFIER_ERROR_MESSAGE;
 import static no.unit.nva.publication.create.CreatePublicationFromImportCandidateHandler.RESOURCE_IS_NOT_PUBLISHABLE;
 import static no.unit.nva.publication.testing.CristinUriGenerator.randomCristinPersonUri;
+import static no.unit.nva.publication.testing.NumericIdentifierGenerator.randomNumericIdentifier;
 import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
 import static no.unit.nva.testutils.RandomDataGenerator.randomString;
@@ -48,6 +49,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +96,7 @@ import no.unit.nva.publication.scopusmapping.adapter.dynamodb.DynamoDbScopusMapp
 import no.unit.nva.publication.scopusmapping.application.ScopusMappingService;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorIdentifier;
+import no.unit.nva.publication.scopusmapping.domain.ScopusAuthorMapping;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingConflictException;
 import no.unit.nva.publication.scopusmapping.domain.ScopusMappingHistoryEntry;
 import no.unit.nva.publication.scopusmapping.domain.ScopusPublicationContext;
@@ -481,7 +484,8 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
             toContributor(contributorWithAuid), cristinPersonUri(cristinPerson));
     var userInput =
         importCandidateWithContributors(
-            importCandidate, withSequence(correctedContributor, sequenceNumberInScopus - 1));
+            importCandidate,
+            correctedContributor.copy().withSequence(sequenceNumberInScopus - 1).build());
     var curatorUsername = randomString();
 
     handler.handleRequest(
@@ -489,8 +493,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
         output,
         context);
 
-    Assertions.assertThat(
-            scopusMappingService.findAuthorMappingHistory(new ScopusAuthorIdentifier(auid)))
+    Assertions.assertThat(authorMappingHistory(auid))
         .singleElement()
         .extracting(
             entry -> entry.mapping().cristinPersonIdentifier().value(),
@@ -525,8 +528,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
     handler.handleRequest(
         createRequest(userInput, importCandidate.getIdentifier()), output, context);
 
-    Assertions.assertThat(
-            scopusMappingService.findAuthorMappingHistory(new ScopusAuthorIdentifier(auid)))
+    Assertions.assertThat(authorMappingHistory(auid))
         .extracting(
             entry -> entry.mapping().cristinPersonIdentifier().value(),
             entry -> entry.mapping().version().revision())
@@ -555,15 +557,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
     handler.handleRequest(
         createRequest(userInput, importCandidate.getIdentifier()), output, context);
 
-    Assertions.assertThat(
-            scopusMappingService
-                .findCurrentMappings(
-                    List.of(
-                        new ScopusAuthorIdentifier(firstAuid),
-                        new ScopusAuthorIdentifier(secondAuid)),
-                    emptyList())
-                .authorMappings()
-                .values())
+    Assertions.assertThat(currentAuthorMappings(firstAuid, secondAuid))
         .extracting(
             mapping -> mapping.scopusAuthorIdentifier().value(),
             mapping -> mapping.cristinPersonIdentifier().value())
@@ -592,15 +586,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
 
     var response = GatewayResponse.fromOutputStream(output, PublicationResponse.class);
     Assertions.assertThat(response.getStatusCode()).isEqualTo(HTTP_CREATED);
-    Assertions.assertThat(
-            scopusMappingService
-                .findCurrentMappings(
-                    List.of(
-                        new ScopusAuthorIdentifier(keptAuid),
-                        new ScopusAuthorIdentifier(removedAuid)),
-                    emptyList())
-                .authorMappings())
-        .isEmpty();
+    Assertions.assertThat(currentAuthorMappings(keptAuid, removedAuid)).isEmpty();
   }
 
   @Test
@@ -652,8 +638,7 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
     handler.handleRequest(
         createRequest(userInput, importCandidate.getIdentifier()), output, context);
 
-    Assertions.assertThat(
-            scopusMappingService.findAuthorMappingHistory(new ScopusAuthorIdentifier(auid)))
+    Assertions.assertThat(authorMappingHistory(auid))
         .singleElement()
         .extracting(entry -> entry.mapping().cristinPersonIdentifier().value())
         .isEqualTo(cristinPerson);
@@ -894,21 +879,19 @@ class CreatePublicationFromImportCandidateHandlerTest extends ResourcesLocalTest
         new DynamoDbScopusMappingRepository(client, tableName), Clock.systemUTC());
   }
 
-  private static String randomNumericIdentifier() {
-    return String.valueOf(randomInteger(Integer.MAX_VALUE - 1) + 1);
+  private List<ScopusMappingHistoryEntry<ScopusAuthorMapping>> authorMappingHistory(
+      String scopusAuthorIdentifier) {
+    return scopusMappingService.findAuthorMappingHistory(
+        new ScopusAuthorIdentifier(scopusAuthorIdentifier));
+  }
+
+  private Collection<ScopusAuthorMapping> currentAuthorMappings(String... scopusAuthorIdentifiers) {
+    var authors = Arrays.stream(scopusAuthorIdentifiers).map(ScopusAuthorIdentifier::new).toList();
+    return scopusMappingService.findCurrentMappings(authors, emptyList()).authorMappings().values();
   }
 
   private static URI cristinPersonUri(String cristinPersonIdentifier) {
     return CristinUriGenerator.cristinPersonUri(randomUri(), cristinPersonIdentifier);
-  }
-
-  private static Contributor withSequence(Contributor contributor, int sequence) {
-    return new Contributor(
-        contributor.identity(),
-        contributor.affiliations(),
-        contributor.role(),
-        sequence,
-        contributor.correspondingAuthor());
   }
 
   private Contributor updateContributorWithCristinId(

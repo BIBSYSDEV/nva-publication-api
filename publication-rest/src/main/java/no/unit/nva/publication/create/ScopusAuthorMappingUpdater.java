@@ -39,11 +39,8 @@ public class ScopusAuthorMappingUpdater {
       "Could not save Scopus author {} as Cristin person {} from Scopus publication {}";
   private static final String COULD_NOT_SAVE_CORRECTIONS =
       "Could not save the Scopus author corrections of import candidate {}";
-  private static final String MISSING_SCOPUS_IDENTIFIER =
-      "Import candidate {} has no Scopus identifier, so its author corrections are not saved";
   private static final String UNUSABLE_CORRECTION =
       "Not saving the correction of Scopus author {} to {}: {}";
-  private static final String MISSING_SEQUENCE_NUMBER = "the contributor has no sequence number";
 
   private final ScopusMappingService scopusMappingService;
 
@@ -59,15 +56,9 @@ public class ScopusAuthorMappingUpdater {
       Resource importedResource, ImportCandidate importCandidate, String curatorUsername) {
     try {
       var corrections = findCorrections(importedResource, importCandidate);
-      if (corrections.isEmpty()) {
-        return;
+      if (!corrections.isEmpty()) {
+        saveAll(corrections, importCandidate.getScopusIdentifier().orElseThrow(), curatorUsername);
       }
-      var scopusIdentifier = importCandidate.getScopusIdentifier();
-      if (scopusIdentifier.isEmpty()) {
-        LOGGER.warn(MISSING_SCOPUS_IDENTIFIER, importCandidate.getIdentifier());
-        return;
-      }
-      saveAll(corrections, scopusIdentifier.get(), curatorUsername);
     } catch (RuntimeException exception) {
       LOGGER.error(COULD_NOT_SAVE_CORRECTIONS, importCandidate.getIdentifier(), exception);
     }
@@ -116,11 +107,7 @@ public class ScopusAuthorMappingUpdater {
   }
 
   private static Optional<Correction> parseCorrection(
-      String auid, URI cristinId, Integer sequenceNumber) {
-    if (isNull(sequenceNumber)) {
-      LOGGER.warn(UNUSABLE_CORRECTION, auid, cristinId, MISSING_SEQUENCE_NUMBER);
-      return Optional.empty();
-    }
+      String auid, URI cristinId, int sequenceNumber) {
     try {
       return Optional.of(
           new Correction(
@@ -176,8 +163,7 @@ public class ScopusAuthorMappingUpdater {
   }
 
   private static Optional<String> scopusAuthorIdentifier(Identity identity) {
-    return Optional.ofNullable(identity.getAdditionalIdentifiers()).stream()
-        .flatMap(List::stream)
+    return identity.getAdditionalIdentifiers().stream()
         .filter(identifier -> SCOPUS_AUTHOR_IDENTIFIER.equalsIgnoreCase(identifier.sourceName()))
         .map(AdditionalIdentifier::value)
         .filter(Objects::nonNull)
