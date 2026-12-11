@@ -7,10 +7,10 @@ import static java.util.stream.Collectors.toUnmodifiableMap;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import no.unit.nva.publication.scopusmapping.domain.CristinOrganizationIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.CristinPersonIdentifier;
 import no.unit.nva.publication.scopusmapping.domain.ScopusAffiliationIdentifier;
@@ -35,10 +35,9 @@ public class FakeScopusMappingRepository implements ScopusMappingRepository {
           1,
           false);
 
-  private final Map<ScopusAuthorIdentifier, ScopusAuthorMapping> authorMappings =
-      new ConcurrentHashMap<>();
+  private final Map<ScopusAuthorIdentifier, ScopusAuthorMapping> authorMappings = new HashMap<>();
   private final Map<ScopusAffiliationIdentifier, ScopusAffiliationMapping> affiliationMappings =
-      new ConcurrentHashMap<>();
+      new HashMap<>();
   private final List<Lookup> lookups = new ArrayList<>();
   private RuntimeException failure;
 
@@ -70,12 +69,12 @@ public class FakeScopusMappingRepository implements ScopusMappingRepository {
     this.failure = failure;
   }
 
-  public synchronized List<Lookup> lookups() {
+  public List<Lookup> lookups() {
     return List.copyOf(lookups);
   }
 
   @Override
-  public synchronized ScopusMappings findCurrentMappings(
+  public ScopusMappings findCurrentMappings(
       Collection<ScopusAuthorIdentifier> scopusAuthorIdentifiers,
       Collection<ScopusAffiliationIdentifier> scopusAffiliationIdentifiers) {
     lookups.add(

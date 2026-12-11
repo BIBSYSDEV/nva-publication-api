@@ -8,7 +8,7 @@ import static java.net.HttpURLConnection.HTTP_OK;
 import static no.sikt.nva.scopus.conversion.ContributorExtractor.SCOPUS_AUID;
 import static no.sikt.nva.scopus.utils.CristinGenerator.generateCristinOrganizationWithCountry;
 import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomCustomer;
-import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomNumericIdentifier;
+import static no.unit.nva.publication.testing.NumericIdentifierGenerator.randomNumericIdentifier;
 import static no.unit.nva.publication.testing.http.RandomPersonServiceResponse.randomUri;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
 import static no.unit.nva.testutils.RandomDataGenerator.randomString;
@@ -430,9 +430,7 @@ public class ContributorExtractorTest {
     var document = ScopusGenerator.createWithNumberOfContributorsFromAuthorTp(1).getDocument();
     var authorGroupTp = getAuthorGroup(document).getFirst();
     var institution = randomCristinInstitutionIdentifier();
-    var institutionId =
-        UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, institution))
-            .getUri();
+    var institutionId = cristinOrganizationUri(institution);
     scopusMappingRepository.addAffiliationMapping(
         authorGroupTp.getAffiliation().getAfid(), institution);
     var cristinInstitution =
@@ -930,6 +928,16 @@ public class ContributorExtractorTest {
     return environment;
   }
 
+  private static URI cristinOrganizationUri(String cristinOrganizationIdentifier) {
+    return UriWrapper.fromUri(
+            THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrganizationIdentifier))
+        .getUri();
+  }
+
+  private static URI cristinPersonUri(String cristinPersonIdentifier) {
+    return UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinPersonIdentifier).getUri();
+  }
+
   private static String randomCristinInstitutionIdentifier() {
     return "%d.0.0.0".formatted(randomInteger(10_000) + 1);
   }
@@ -961,9 +969,7 @@ public class ContributorExtractorTest {
       throws JsonProcessingException {
     var cristinOrgId = mapAffiliationToRandomCristinUnit(authorGroupTp);
 
-    var cristinOrgUri =
-        UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrgId))
-            .getUri();
+    var cristinOrgUri = cristinOrganizationUri(cristinOrgId);
     var cristinOrg = generateCristinOrganizationWithCountry("NO");
     var organization = CristinGenerator.convertOrganizationToJson(cristinOrg);
     mockGetCristinOrganizationApiCall(cristinOrgId, organization);
@@ -975,9 +981,7 @@ public class ContributorExtractorTest {
       throws JsonProcessingException {
     var cristinOrgId = mapAffiliationToRandomCristinUnit(authorGroupTp);
 
-    var cristinOrgUri =
-        UriWrapper.fromUri(THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrgId))
-            .getUri();
+    var cristinOrgUri = cristinOrganizationUri(cristinOrgId);
     var cristinOrg = CristinGenerator.generateOtherCristinOrganization(cristinOrgUri);
     mockGetCristinOrganizationApiCall(
         cristinOrgId, CristinGenerator.convertOrganizationToJson(cristinOrg));
@@ -986,10 +990,7 @@ public class ContributorExtractorTest {
 
   private void generateCristinOrganizationResponse(
       String cristinOrganizationId, AuthorGroupTp authorGroupTp) {
-    var cristinOrgUri =
-        UriWrapper.fromUri(
-                THREE_PARAMS_PATTERN.formatted(CRISTIN, ORGANIZATION, cristinOrganizationId))
-            .getUri();
+    var cristinOrgUri = cristinOrganizationUri(cristinOrganizationId);
     cristinOrganisationIdFromFetchOrganisationResponse = cristinOrgUri;
     var country = authorGroupTp.getAffiliation().getCountry();
     var cristinOrganization = CristinGenerator.generateCristinOrganization(cristinOrgUri, country);
@@ -1050,9 +1051,7 @@ public class ContributorExtractorTest {
     var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithoutAffiliations(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
-            randomString(),
-            randomString());
+            cristinPersonUri(cristinId), randomString(), randomString());
 
     mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
   }
@@ -1061,9 +1060,7 @@ public class ContributorExtractorTest {
     var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithoutOrcId(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
-            randomString(),
-            randomString());
+            cristinPersonUri(cristinId), randomString(), randomString());
 
     mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
   }
@@ -1072,9 +1069,7 @@ public class ContributorExtractorTest {
     var cristinId = mapAuthorToRandomCristinPerson(authorTp);
     var cristinPerson =
         CristinGenerator.generateCristinPersonWithSingleActiveAffiliation(
-            UriWrapper.fromUri(CRISTIN_PERSON).addChild(cristinId).getUri(),
-            randomString(),
-            randomString());
+            cristinPersonUri(cristinId), randomString(), randomString());
 
     mockGetCristinPersonApiCall(cristinId, CristinGenerator.convertPersonToJson(cristinPerson));
 

@@ -2,8 +2,8 @@ package no.sikt.nva.scopus.utils;
 
 import static java.util.Objects.nonNull;
 import static no.sikt.nva.scopus.ScopusConstants.ORCID_DOMAIN_URL;
-import static no.sikt.nva.scopus.utils.ScopusTestUtils.randomNumericIdentifier;
 import static no.unit.nva.hamcrest.DoesNotHaveEmptyValues.doesNotHaveEmptyValuesIgnoringFieldsAndClasses;
+import static no.unit.nva.publication.testing.NumericIdentifierGenerator.randomNumericIdentifier;
 import static no.unit.nva.testutils.RandomDataGenerator.RANDOM;
 import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
 import static no.unit.nva.testutils.RandomDataGenerator.randomDoi;

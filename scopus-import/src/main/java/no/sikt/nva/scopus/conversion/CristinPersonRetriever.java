@@ -4,6 +4,7 @@ import static java.util.Objects.nonNull;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import no.scopus.generated.AuthorGroupTp;
 import no.scopus.generated.AuthorTp;
@@ -22,13 +23,11 @@ public class CristinPersonRetriever {
 
   public Map<AuthorIdentifiers, CristinPerson> retrieveCristinPersons(
       List<AuthorGroupTp> authorGroupTps, ScopusRecordMappings scopusRecordMappings) {
-    var scopusAuthorsMappedToCristinIdentifiers =
-        getUniqueAuthors(authorGroupTps).stream()
-            .map(authorIdentifiers -> withMappedCristinId(authorIdentifiers, scopusRecordMappings))
-            .toList();
-    var cristinPersonRepresentationContainingData =
-        getCristinPersons(scopusAuthorsMappedToCristinIdentifiers);
-    return onlyCristinPersons(cristinPersonRepresentationContainingData);
+    var cristinPersons =
+        ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
+            getUniqueAuthors(authorGroupTps),
+            authorIdentifiers -> findCristinPerson(authorIdentifiers, scopusRecordMappings));
+    return onlyCristinPersons(cristinPersons);
   }
 
   private static List<AuthorIdentifiers> getUniqueAuthors(List<AuthorGroupTp> authorGroupTps) {
@@ -51,34 +50,18 @@ public class CristinPersonRetriever {
                 CristinPersonContainer::authorIdentifiers, CristinPersonContainer::cristinPerson));
   }
 
-  private List<CristinPersonContainer> getCristinPersons(
-      List<CristinPersonContainer> scopusAuthorsMappedToCristinIdentifiers) {
-    return ParallelizeListProcessing.runAsVirtualNetworkingCallingThreads(
-        scopusAuthorsMappedToCristinIdentifiers, this::getCristinPersonData);
-  }
-
-  private CristinPersonContainer getCristinPersonData(
-      CristinPersonContainer cristinPersonContainer) {
-    var cristinPerson =
-        cristinConnection.getCristinPersonByCristinId(cristinPersonContainer.cristinId());
-    if (cristinPerson.isEmpty() && nonNull(cristinPersonContainer.authorIdentifiers().orcid())) {
-      cristinPerson =
-          cristinConnection.getCristinPersonByOrcId(
-              cristinPersonContainer.authorIdentifiers().orcid());
-    }
-    return new CristinPersonContainer(
-        cristinPersonContainer.authorIdentifiers(),
-        cristinPersonContainer.cristinId(),
-        cristinPerson.orElse(null));
-  }
-
-  private CristinPersonContainer withMappedCristinId(
+  private CristinPersonContainer findCristinPerson(
       AuthorIdentifiers authorIdentifiers, ScopusRecordMappings scopusRecordMappings) {
-    var cristinId =
+    var cristinPerson =
         scopusRecordMappings
             .cristinPerson(authorIdentifiers.scopusAuid())
             .map(cristinConnection::cristinPersonId)
-            .orElse(null);
-    return new CristinPersonContainer(authorIdentifiers, cristinId, null);
+            .flatMap(cristinConnection::getCristinPersonByCristinId)
+            .or(() -> findCristinPersonByOrcid(authorIdentifiers.orcid()));
+    return new CristinPersonContainer(authorIdentifiers, cristinPerson.orElse(null));
+  }
+
+  private Optional<CristinPerson> findCristinPersonByOrcid(String orcid) {
+    return Optional.ofNullable(orcid).flatMap(cristinConnection::getCristinPersonByOrcId);
   }
 }

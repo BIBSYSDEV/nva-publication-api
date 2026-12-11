@@ -1,11 +1,8 @@
 package no.sikt.nva.scopus.utils;
 
-import static no.unit.nva.testutils.RandomDataGenerator.randomBoolean;
 import static no.unit.nva.testutils.RandomDataGenerator.randomInteger;
-import static no.unit.nva.testutils.RandomDataGenerator.randomString;
 import static nva.commons.core.attempt.Try.attempt;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -15,34 +12,14 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import no.sikt.nva.scopus.conversion.model.pia.Affiliation;
 import no.sikt.nva.scopus.conversion.model.pia.Affiliation.Builder;
-import no.sikt.nva.scopus.conversion.model.pia.Author;
-import no.sikt.nva.scopus.conversion.model.pia.Publication;
 import no.unit.nva.commons.json.JsonUtils;
 
 public class PiaResponseGenerator {
 
-  private static final String SOURCE_CODE = "SCOPUS";
-  private static final ObjectMapper MAPPER = JsonUtils.dtoObjectMapper;
-
   private PiaResponseGenerator() {}
-
-  public static String convertAuthorsToJson(List<Author> authors) {
-    return attempt(() -> MAPPER.writeValueAsString(authors)).orElseThrow();
-  }
 
   public static String convertAffiliationsToJson(List<Affiliation> affiliations) {
     return attempt(() -> JsonUtils.dtoObjectMapper.writeValueAsString(affiliations)).orElseThrow();
-  }
-
-  public static List<Author> generateAuthors(String scopusAuthorId, int cristinId) {
-    int maxNumberOfAuthors = 20;
-    var firstname = randomString();
-    var surname = randomString();
-    var authorName = randomString();
-    return IntStream.range(0, randomInteger(maxNumberOfAuthors) + 1)
-        .boxed()
-        .map(index -> generateAuthor(scopusAuthorId, firstname, surname, authorName, cristinId))
-        .collect(Collectors.toList());
   }
 
   public static List<Affiliation> generateAffiliations(String cristinId) {
@@ -122,30 +99,5 @@ public class PiaResponseGenerator {
 
   private static String createUnitId(String cristinId) {
     return cristinId + "." + randomInteger() + "." + randomInteger();
-  }
-
-  private static Author generateAuthor(
-      String externalId, String firstname, String surname, String authorName, int cristinId) {
-    var author = new Author();
-    author.setExternalId(externalId);
-    author.setFirstname(firstname);
-    author.setSurname(surname);
-    author.setAuthorName(authorName);
-    author.setOrcid(generateRandomOrcid());
-    author.setCristinId(cristinId);
-    author.setSequenceNr(randomInteger());
-    author.setPublication(generateRandomPublication());
-    return author;
-  }
-
-  private static String generateRandomOrcid() {
-    return randomBoolean() ? randomString() : null;
-  }
-
-  private static Publication generateRandomPublication() {
-    var publication = new Publication();
-    publication.setSourceCode(SOURCE_CODE);
-    publication.setExternalId(randomString());
-    return publication;
   }
 }
