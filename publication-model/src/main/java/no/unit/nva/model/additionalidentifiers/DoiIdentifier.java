@@ -6,16 +6,16 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
+import nva.commons.doi.DoiValidator;
 
 public record DoiIdentifier(@JsonIgnore SourceName source, @JsonIgnore URI uri)
     implements AdditionalIdentifierBase {
 
   static final String TYPE = "DoiIdentifier";
-  private static final String DOI_HOST = "doi.org";
-  private static final String INVALID_DOI_MESSAGE = "DOI must be a URI with host doi.org: %s";
+  private static final String INVALID_DOI_MESSAGE = "DOI must be a doi.org URI: %s";
 
   public DoiIdentifier {
-    if (isNull(uri) || !DOI_HOST.equalsIgnoreCase(uri.getHost())) {
+    if (isNull(uri) || !DoiValidator.DOI_URL_PATTERN.matcher(uri.toString()).matches()) {
       throw new IllegalArgumentException(INVALID_DOI_MESSAGE.formatted(uri));
     }
   }

@@ -10,12 +10,12 @@ import com.fasterxml.jackson.databind.exc.ValueInstantiationException;
 import java.net.URI;
 import no.unit.nva.model.additionalidentifiers.AdditionalIdentifierBase;
 import no.unit.nva.model.additionalidentifiers.DoiIdentifier;
-import org.junit.jupiter.api.Test;
+import no.unit.nva.model.additionalidentifiers.SourceName;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DoiIdentifierTest {
 
-  private static final String DOI = "https://doi.org/10.21378/fnkr-6b25";
-  private static final String DOI_WITHOUT_HOST = "10.21378/fnkr-6b25";
   private static final String DOI_IDENTIFIER_JSON_TEMPLATE =
       """
       {
@@ -25,26 +25,42 @@ class DoiIdentifierTest {
       }\
       """;
 
-  @Test
-  void shouldRoundTripDoiIdentifierThroughJson() throws JsonProcessingException {
-    var json = DOI_IDENTIFIER_JSON_TEMPLATE.formatted(DOI);
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://doi.org/10.21378/fnkr-6b25",
+        "https://DOI.ORG/10.21378/fnkr-6b25",
+        "https://dx.doi.org/10.21378/fnkr-6b25"
+      })
+  void shouldRoundTripDoiIdentifierThroughJson(String doi) throws JsonProcessingException {
+    var json = DOI_IDENTIFIER_JSON_TEMPLATE.formatted(doi);
 
     var identifier =
         assertInstanceOf(
             DoiIdentifier.class, dtoObjectMapper.readValue(json, AdditionalIdentifierBase.class));
 
-    assertEquals(URI.create(DOI), identifier.uri());
+    assertEquals(URI.create(doi), identifier.uri());
     assertEquals(
         dtoObjectMapper.readTree(json),
         dtoObjectMapper.readTree(dtoObjectMapper.writeValueAsString(identifier)));
   }
 
-  @Test
-  void shouldRejectDoiThatIsNotResolvableByDoiOrg() {
-    var json = DOI_IDENTIFIER_JSON_TEMPLATE.formatted(DOI_WITHOUT_HOST);
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "10.21378/fnkr-6b25",
+        "https://example.com/10.21378/fnkr-6b25",
+        "ftp://doi.org/10.21378/fnkr-6b25",
+        "https://doi.org/"
+      })
+  void shouldRejectValueThatIsNotDoiUri(String invalidDoi) {
+    var json = DOI_IDENTIFIER_JSON_TEMPLATE.formatted(invalidDoi);
+    var source = SourceName.nva();
+    var uri = URI.create(invalidDoi);
 
     assertThrows(
         ValueInstantiationException.class,
         () -> dtoObjectMapper.readValue(json, AdditionalIdentifierBase.class));
+    assertThrows(IllegalArgumentException.class, () -> new DoiIdentifier(source, uri));
   }
 }
