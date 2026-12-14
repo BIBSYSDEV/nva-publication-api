@@ -46,6 +46,7 @@ import no.unit.nva.model.Username;
 import no.unit.nva.model.additionalidentifiers.AdditionalIdentifier;
 import no.unit.nva.model.additionalidentifiers.AdditionalIdentifierBase;
 import no.unit.nva.model.additionalidentifiers.CristinIdentifier;
+import no.unit.nva.model.additionalidentifiers.DoiIdentifier;
 import no.unit.nva.model.additionalidentifiers.HandleIdentifier;
 import no.unit.nva.model.additionalidentifiers.ScopusIdentifier;
 import no.unit.nva.model.additionalidentifiers.SourceName;
@@ -227,6 +228,11 @@ public final class PublicationGenerator {
         new SourceName(randomLowerCaseString(), randomLowerCaseString()), randomUri());
   }
 
+  public static AdditionalIdentifierBase randomDoiIdentifier() {
+    return new DoiIdentifier(
+        new SourceName(randomLowerCaseString(), randomLowerCaseString()), randomDoi());
+  }
+
   private static String randomLowerCaseString() {
     return randomString().toLowerCase(Locale.ROOT);
   }
@@ -326,7 +332,8 @@ public final class PublicationGenerator {
         randomAdditionalIdentifier(),
         randomScopusIdentifier(),
         randomCristinIdentifier(),
-        randomHandleIdentifier());
+        randomHandleIdentifier(),
+        randomDoiIdentifier());
   }
 
   private static PublicationNoteBase randomPublicationNote() {
