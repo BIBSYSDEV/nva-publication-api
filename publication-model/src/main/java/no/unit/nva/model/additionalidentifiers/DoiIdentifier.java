@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.URI;
+import nva.commons.core.paths.UriWrapper;
+import nva.commons.doi.DoiConverter;
 import nva.commons.doi.DoiValidator;
 
 public record DoiIdentifier(@JsonIgnore SourceName source, @JsonIgnore URI uri)
@@ -18,6 +20,7 @@ public record DoiIdentifier(@JsonIgnore SourceName source, @JsonIgnore URI uri)
     if (isNull(uri) || !DoiValidator.DOI_URL_PATTERN.matcher(uri.toString()).matches()) {
       throw new IllegalArgumentException(INVALID_DOI_MESSAGE.formatted(uri));
     }
+    uri = UriWrapper.fromHost(DoiConverter.DOI_HOST).addChild(uri.getPath()).getUri();
   }
 
   @JsonCreator

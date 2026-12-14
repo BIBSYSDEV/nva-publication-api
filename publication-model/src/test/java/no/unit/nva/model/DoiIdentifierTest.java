@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class DoiIdentifierTest {
 
+  private static final String NORMALIZED_DOI = "https://doi.org/10.21378/fnkr-6b25";
   private static final String DOI_IDENTIFIER_JSON_TEMPLATE =
       """
       {
@@ -28,20 +29,21 @@ class DoiIdentifierTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "https://doi.org/10.21378/fnkr-6b25",
+        NORMALIZED_DOI,
         "https://DOI.ORG/10.21378/fnkr-6b25",
+        "http://doi.org/10.21378/fnkr-6b25",
         "https://dx.doi.org/10.21378/fnkr-6b25"
       })
-  void shouldRoundTripDoiIdentifierThroughJson(String doi) throws JsonProcessingException {
+  void shouldSerializeDoiIdentifierWithNormalizedDoi(String doi) throws JsonProcessingException {
     var json = DOI_IDENTIFIER_JSON_TEMPLATE.formatted(doi);
 
     var identifier =
         assertInstanceOf(
             DoiIdentifier.class, dtoObjectMapper.readValue(json, AdditionalIdentifierBase.class));
 
-    assertEquals(URI.create(doi), identifier.uri());
+    assertEquals(URI.create(NORMALIZED_DOI), identifier.uri());
     assertEquals(
-        dtoObjectMapper.readTree(json),
+        dtoObjectMapper.readTree(DOI_IDENTIFIER_JSON_TEMPLATE.formatted(NORMALIZED_DOI)),
         dtoObjectMapper.readTree(dtoObjectMapper.writeValueAsString(identifier)));
   }
 
