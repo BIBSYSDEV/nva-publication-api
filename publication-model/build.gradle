@@ -13,6 +13,7 @@ dependencies {
     api(nvaLibs.json)
     implementation(nvaCatalog.jackson.core)
     implementation(nvaCatalog.log4j.core)
+    implementation(nvaLibs.doi)
     testFixturesRuntimeOnly(nvaCatalog.jackson.core)
     testImplementation(libs.glassfish.jakarta.json)
     testImplementation(libs.reflections)

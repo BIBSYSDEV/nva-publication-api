@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 @JsonSubTypes({
   @JsonSubTypes.Type(name = AdditionalIdentifier.TYPE, value = AdditionalIdentifier.class),
   @JsonSubTypes.Type(name = HandleIdentifier.TYPE, value = HandleIdentifier.class),
+  @JsonSubTypes.Type(name = DoiIdentifier.TYPE, value = DoiIdentifier.class),
   @JsonSubTypes.Type(name = ScopusIdentifier.TYPE, value = ScopusIdentifier.class),
   @JsonSubTypes.Type(name = CristinIdentifier.TYPE, value = CristinIdentifier.class)
 })

@@ -497,6 +497,11 @@ nva:HandleIdentifier a rdfs:Class ;
   rdfs:isDefinedBy nva: ;
   rdfs:subClassOf nva:Identifier .
 
+nva:DoiIdentifier a rdfs:Class ;
+  rdfs:comment "Digital Object Identifier resolvable by doi.org, kept in addition to the current DOI of the publication" ;
+  rdfs:isDefinedBy nva: ;
+  rdfs:subClassOf nva:Identifier .
+
 nva:CristinIdentifier a rdfs:Class ;
   rdfs:comment "An integer identifier from Cristin, an external system, typically representing a result, but may also represent other entities" ;
   rdfs:isDefinedBy nva: ;
@@ -1141,7 +1146,7 @@ nva:additionalIdentifier a rdf:Property ;
   rdfs:label "" ;
   rdfs:isDefinedBy nva: ;
   rdfs:domain nva:Publication ;
-  rdfs:range nva:AdditionalIdentifier, nva:ScopusIdentifier, nva:HandleIdentifier, nva:CristinIdentifier.
+  rdfs:range nva:AdditionalIdentifier, nva:ScopusIdentifier, nva:HandleIdentifier, nva:DoiIdentifier, nva:CristinIdentifier.
 
 nva:submittedDate a rdf:Property ;
   rdfs:comment "" ;

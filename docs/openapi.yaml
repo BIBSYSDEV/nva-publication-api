@@ -3226,6 +3226,10 @@ components:
           type: string
         type:
           type: string
+    DoiIdentifier:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/AdditionalIdentifierBase"
     HandleIdentifier:
       type: object
       allOf:
