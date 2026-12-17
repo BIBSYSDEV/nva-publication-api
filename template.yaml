@@ -314,8 +314,6 @@ Resources:
     Type: "AWS::SQS::Queue"
   AcceptedPublishingRequestHandlerDLQ:
     Type: "AWS::SQS::Queue"
-  ImportCandidateBatchScanDLQ:
-    Type: "AWS::SQS::Queue"
   ImportCandidateExpansionHandlerDLQ:
     Type: "AWS::SQS::Queue"
   DeleteImportCandidateEventHandlerDLQ:
@@ -1770,38 +1768,6 @@ Resources:
                     - PublicationService.FileEntry.Deleting
                     - PublicationService.DoiRequest.Update
 
-  EventBasedBatchScanHandlerTest:
-    DependsOn: EventsLambdaManagedPolicy
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: publication-event-handlers
-      Handler: no.unit.nva.publication.events.handlers.batch.EventBasedBatchScanHandler::handleRequest
-      Role: !GetAtt LambdaRole.Arn
-      Timeout: 900
-      ReservedConcurrentExecutions: 1
-      Environment:
-        Variables:
-          EVENT_BUS_NAME: !GetAtt InternalBus.Name
-          HANDLER_EVENTS_FOLDER: "ignored"
-          TABLE_NAME: !Ref NvaResourcesTable
-      Events:
-        EventBridgeEvent:
-          Type: EventBridgeRule
-          Properties:
-            EventBusName: !GetAtt InternalBus.Name
-            Pattern:
-              detail:
-                topic: ["PublicationService.DataEntry.ScanAndUpdateRowVersion"]
-
-      EventInvokeConfig:
-        DestinationConfig:
-          OnSuccess:
-            Type: EventBridge
-            Destination: !GetAtt InternalBus.Arn
-          OnFailure:
-            Type: SQS
-            Destination: !GetAtt ResourceExpansionHandlerDLQ.Arn
-
   RecoveryBatchScanHandler:
     DependsOn: EventsLambdaManagedPolicy
     Type: AWS::Serverless::Function
@@ -1830,38 +1796,6 @@ Resources:
           OnFailure:
             Type: SQS
             Destination: !GetAtt RecoveryBatchScanHandlerDLQ.Arn
-
-  EventBasedImportCandidateBatchScanHandlerTest:
-    DependsOn: EventsLambdaManagedPolicy
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: publication-event-handlers
-      Handler: no.unit.nva.publication.events.handlers.batch.EventBasedBatchScanHandler::handleRequest
-      Role: !GetAtt LambdaRole.Arn
-      Timeout: 900
-      ReservedConcurrentExecutions: 1
-      Environment:
-        Variables:
-          EVENT_BUS_NAME: !GetAtt InternalBus.Name
-          HANDLER_EVENTS_FOLDER: "ignored"
-          TABLE_NAME: !Ref NvaImportCandidatesTable
-      Events:
-        EventBridgeEvent:
-          Type: EventBridgeRule
-          Properties:
-            EventBusName: !GetAtt InternalBus.Name
-            Pattern:
-              detail:
-                topic: ["ImportCandidates.DataEntry.ScanAndUpdateRowVersion"]
-
-      EventInvokeConfig:
-        DestinationConfig:
-          OnSuccess:
-            Type: EventBridge
-            Destination: !GetAtt InternalBus.Arn
-          OnFailure:
-            Type: SQS
-            Destination: !GetAtt ImportCandidateBatchScanDLQ.Arn
 
   DeleteDraftPublicationHandler:
     DependsOn: EventsLambdaManagedPolicy
@@ -2087,21 +2021,6 @@ Resources:
 
   #==========================Manually triggered functions=============================================
 
-  BatchScanStartHandler:
-    DependsOn: EventsLambdaManagedPolicy
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: publication-event-handlers
-      Handler: no.unit.nva.publication.events.handlers.batch.BatchScanStartHandler::handleRequest
-      Timeout: 60
-      Role: !GetAtt LambdaRole.Arn
-      ReservedConcurrentExecutions: 1
-      Environment:
-        Variables:
-          EVENT_BUS_NAME: !GetAtt InternalBus.Name
-          HANDLER_EVENTS_FOLDER: "ignored"
-          OUTPUT_EVENT_TOPIC: "PublicationService.DataEntry.ScanAndUpdateRowVersion"
-
   ManuallyUpdatePublicationsHandler:
     DependsOn: EventsLambdaManagedPolicy
     Type: AWS::Serverless::Function
@@ -2128,21 +2047,6 @@ Resources:
         Variables:
           TABLE_NAME: !Ref NvaResourcesTable
           NVA_PERSISTED_STORAGE_BUCKET_NAME: !Ref ResourceStorageBucketName
-
-  ImportCandidatesBatchScanStartHandler:
-    DependsOn: EventsLambdaManagedPolicy
-    Type: AWS::Serverless::Function
-    Properties:
-      CodeUri: publication-event-handlers
-      Handler: no.unit.nva.publication.events.handlers.batch.BatchScanStartHandler::handleRequest
-      Timeout: 60
-      Role: !GetAtt LambdaRole.Arn
-      ReservedConcurrentExecutions: 1
-      Environment:
-        Variables:
-          EVENT_BUS_NAME: !GetAtt InternalBus.Name
-          HANDLER_EVENTS_FOLDER: "ignored"
-          OUTPUT_EVENT_TOPIC: "ImportCandidates.DataEntry.ScanAndUpdateRowVersion"
 
   StartCristinImportButton:
     Type: AWS::Serverless::Function
