@@ -69,6 +69,7 @@ public class BrageEntryEventConsumer implements RequestHandler<S3Event, Publicat
       "UPDATED_PUBLICATIONS_HANDLE_REPORTS";
   public static final String PATH_SEPERATOR = "/";
   public static final String UPDATE_REPORTS_PATH = "UPDATE_REPORTS";
+  public static final String DISABLE_MERGING_ENV = "BRAGE_IMPORT_DISABLE_MERGING";
   public static final String CRISTIN_RECORD_EXCEPTION =
       "Cristin record has not been merged with existing publication: ";
   private static final int MAX_SLEEP_TIME = 100;
@@ -105,12 +106,23 @@ public class BrageEntryEventConsumer implements RequestHandler<S3Event, Publicat
 
   private PublicationRepresentation persistMetadataChange(
       S3Event s3Event, PublicationRepresentation publicationRepresentation) {
+    if (mergingDisabled()) {
+      logger.info("{} is set: creating new publication without merging", DISABLE_MERGING_ENV);
+      return createNewPublication(publicationRepresentation, s3Event);
+    }
     var publicationForUpdateOptional = findExistingPublication(s3Event, publicationRepresentation);
     return publicationForUpdateOptional
         .map(publicationForUpdate ->
             attemptToUpdateExistingPublication(
                 publicationRepresentation, s3Event, publicationForUpdate))
         .orElseGet(() -> createNewPublication(publicationRepresentation, s3Event));
+  }
+
+  private static boolean mergingDisabled() {
+    return new Environment()
+        .readEnvOpt(DISABLE_MERGING_ENV)
+        .map(Boolean::parseBoolean)
+        .orElse(false);
   }
 
   private Optional<PublicationForUpdate> findExistingPublication(
