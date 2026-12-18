@@ -10,9 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -107,7 +109,7 @@ class CounterServiceTest extends ResourcesLocalTest {
         .thenThrow(transactionConflict())
         .thenReturn(updateResponseWithValue(10_000_042));
 
-    var counter = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME).next();
+    var counter = counterServiceWithShortRetryInterval(mockedClient).next();
 
     assertEquals(CounterDao.fromValue(10_000_042), counter);
     verify(mockedClient, never()).putItem(any(PutItemRequest.class));
@@ -122,7 +124,7 @@ class CounterServiceTest extends ResourcesLocalTest {
         .thenReturn(updateResponseWithValue(10_000_001));
     when(mockedClient.putItem(any(PutItemRequest.class))).thenThrow(conditionalCheckFailed());
 
-    var counter = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME).next();
+    var counter = counterServiceWithShortRetryInterval(mockedClient).next();
 
     assertEquals(CounterDao.fromValue(10_000_001), counter);
   }
@@ -131,9 +133,10 @@ class CounterServiceTest extends ResourcesLocalTest {
   void shouldFailWithoutCreatingCounterWhenCounterStaysBusy() {
     var mockedClient = mock(DynamoDbClient.class);
     when(mockedClient.updateItem(any(UpdateItemRequest.class))).thenThrow(transactionConflict());
-    var service = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME);
+    var service = counterServiceWithShortRetryInterval(mockedClient);
 
-    assertThrows(IllegalStateException.class, service::next);
+    assertThrows(TransactionConflictException.class, service::next);
+    verify(mockedClient, times(5)).updateItem(any(UpdateItemRequest.class));
     verify(mockedClient, never()).putItem(any(PutItemRequest.class));
   }
 
@@ -142,7 +145,7 @@ class CounterServiceTest extends ResourcesLocalTest {
     var mockedClient = mock(DynamoDbClient.class);
     when(mockedClient.updateItem(any(UpdateItemRequest.class)))
         .thenThrow(DynamoDbException.builder().message("Something else").build());
-    var service = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME);
+    var service = counterServiceWithShortRetryInterval(mockedClient);
 
     assertThrows(DynamoDbException.class, service::next);
     verify(mockedClient, never()).putItem(any(PutItemRequest.class));
@@ -172,6 +175,10 @@ class CounterServiceTest extends ResourcesLocalTest {
 
     assertThat(additionalIdentifiers, hasSize(1));
     assertEquals(peristedResource.getCristinIdentifier().orElseThrow(), existingCristinIdentifier);
+  }
+
+  private static CounterService counterServiceWithShortRetryInterval(DynamoDbClient client) {
+    return new CristinIdentifierCounterService(client, RESOURCES_TABLE_NAME, Duration.ofMillis(1));
   }
 
   private static TransactionConflictException transactionConflict() {

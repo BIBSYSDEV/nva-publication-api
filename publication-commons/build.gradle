@@ -28,6 +28,8 @@ dependencies {
     implementation(nvaCatalog.httpcore4)
     implementation(nvaCatalog.jena.arq)
     implementation(nvaCatalog.log4j.core)
+    implementation(nvaCatalog.resilience4j.core)
+    implementation(nvaCatalog.resilience4j.retry)
     implementation(nvaCatalog.zalando)
     implementation(project(":publication-constants"))
     runtimeOnly(nvaCatalog.jackson.dataformat.xml)

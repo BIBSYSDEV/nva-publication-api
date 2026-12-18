@@ -4,6 +4,11 @@ import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KE
 import static no.unit.nva.publication.storage.model.DatabaseConstants.PRIMARY_KEY_SORT_KEY_NAME;
 import static nva.commons.core.attempt.Try.attempt;
 
+import io.github.resilience4j.core.IntervalFunction;
+import io.github.resilience4j.retry.Retry;
+import io.github.resilience4j.retry.RetryConfig;
+import io.github.resilience4j.retry.event.RetryOnRetryEvent;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import no.unit.nva.publication.model.storage.CounterDao;
@@ -19,20 +24,33 @@ import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 
 public class CristinIdentifierCounterService implements CounterService {
 
-  public static final String UPDATING_COUNTER_EXCEPTION_MESSAGE =
-      "Failed to update counter: it was busy on every attempt";
+  /**
+   * The first wait when the counter is busy. Each later wait is about 1.5 times the one before,
+   * give or take a random half, so the four waits between the five attempts take about 0.16 seconds
+   * in all before the request fails.
+   */
+  static final Duration DEFAULT_RETRY_INTERVAL = Duration.ofMillis(20);
+
+  private static final String RETRY_NAME = "incrementCristinIdentifierCounter";
   private static final String COUNTER_BUSY_MESSAGE = "Counter is busy, attempt {} of {}: {}";
   private static final int INITIAL_VALUE = 10_000_000;
   private static final int MAX_ATTEMPTS = 5;
+  private static final Logger logger =
+      LoggerFactory.getLogger(CristinIdentifierCounterService.class);
   private static final String COLUMN_NAME = "value";
   private static final String ONE = "1";
   private final DynamoDbClient client;
-  private final Logger logger = LoggerFactory.getLogger(CristinIdentifierCounterService.class);
   private final String tableName;
+  private final Retry retry;
 
   protected CristinIdentifierCounterService(DynamoDbClient client, String tableName) {
+    this(client, tableName, DEFAULT_RETRY_INTERVAL);
+  }
+
+  CristinIdentifierCounterService(DynamoDbClient client, String tableName, Duration retryInterval) {
     this.client = client;
     this.tableName = tableName;
+    this.retry = createRetry(retryInterval);
   }
 
   @Override
@@ -82,22 +100,42 @@ public class CristinIdentifierCounterService implements CounterService {
 
   /**
    * Returns the next counter value. The counter is created on first use, and only when DynamoDB
-   * reports that it is missing. Any other failure to increment leaves the counter untouched.
+   * reports that it is missing. A busy counter is retried with a backoff. Any other failure to
+   * increment leaves the counter untouched.
    */
   @Override
   public CounterDao next() {
-    for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      try {
-        return incrementAndReturn();
-      } catch (ConditionalCheckFailedException exception) {
-        if (createCounterIfMissing()) {
-          return CounterDao.fromValue(INITIAL_VALUE);
-        }
-      } catch (TransactionConflictException exception) {
-        logger.warn(COUNTER_BUSY_MESSAGE, attempt, MAX_ATTEMPTS, exception.getMessage());
-      }
+    return retry.executeSupplier(this::incrementOrCreate);
+  }
+
+  private CounterDao incrementOrCreate() {
+    try {
+      return incrementAndReturn();
+    } catch (ConditionalCheckFailedException exception) {
+      return createCounterIfMissing() ? CounterDao.fromValue(INITIAL_VALUE) : incrementAndReturn();
     }
-    throw new IllegalStateException(UPDATING_COUNTER_EXCEPTION_MESSAGE);
+  }
+
+  /** Retries only while another transaction holds the counter. */
+  private static Retry createRetry(Duration retryInterval) {
+    var retry =
+        Retry.of(
+            RETRY_NAME,
+            RetryConfig.custom()
+                .maxAttempts(MAX_ATTEMPTS)
+                .intervalFunction(IntervalFunction.ofExponentialRandomBackoff(retryInterval))
+                .retryExceptions(TransactionConflictException.class)
+                .build());
+    retry.getEventPublisher().onRetry(CristinIdentifierCounterService::logCounterBusy);
+    return retry;
+  }
+
+  private static void logCounterBusy(RetryOnRetryEvent event) {
+    logger.warn(
+        COUNTER_BUSY_MESSAGE,
+        event.getNumberOfRetryAttempts(),
+        MAX_ATTEMPTS,
+        event.getLastThrowable().getMessage());
   }
 
   /**
