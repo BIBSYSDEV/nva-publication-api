@@ -11,15 +11,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
-import software.amazon.awssdk.services.dynamodb.model.Put;
-import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
-import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.TransactionConflictException;
 import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 
 public class CristinIdentifierCounterService implements CounterService {
 
-  public static final String UPDATING_COUNTER_EXCEPTION_MESSAGE = "Failed to update counter: {}";
+  public static final String UPDATING_COUNTER_EXCEPTION_MESSAGE =
+      "Failed to update counter: it was busy on every attempt";
+  private static final String COUNTER_BUSY_MESSAGE = "Counter is busy, attempt {} of {}: {}";
+  private static final int INITIAL_VALUE = 10_000_000;
+  private static final int MAX_ATTEMPTS = 5;
   private static final String COLUMN_NAME = "value";
   private static final String ONE = "1";
   private final DynamoDbClient client;
@@ -36,7 +40,7 @@ public class CristinIdentifierCounterService implements CounterService {
     return attempt(() -> CounterDao.toGetItemRequest(tableName))
         .map(client::getItem)
         .map(CounterDao::fromGetItemResponse)
-        .map(a -> a.orElse(new CounterDao(10_000_000)))
+        .map(a -> a.orElse(new CounterDao(INITIAL_VALUE)))
         .orElseThrow();
   }
 
@@ -76,32 +80,47 @@ public class CristinIdentifierCounterService implements CounterService {
     return CounterDao.fromGetItemResponse(counter).orElseThrow();
   }
 
+  /**
+   * Returns the next counter value. The counter is created on first use, and only when DynamoDB
+   * reports that it is missing. Any other failure to increment leaves the counter untouched.
+   */
   @Override
   public CounterDao next() {
-    return attempt(this::incrementAndReturn)
-        .orElse(failure -> {
-          logger.error(UPDATING_COUNTER_EXCEPTION_MESSAGE, failure.getException().getMessage());
-          // Assuming the counter does not exist, we create it
-          createCounterStartingAt(client);
-          return fetchCount(client);
-        });
+    for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      try {
+        return incrementAndReturn();
+      } catch (ConditionalCheckFailedException exception) {
+        if (createCounterIfMissing()) {
+          return CounterDao.fromValue(INITIAL_VALUE);
+        }
+      } catch (TransactionConflictException exception) {
+        logger.warn(COUNTER_BUSY_MESSAGE, attempt, MAX_ATTEMPTS, exception.getMessage());
+      }
+    }
+    throw new IllegalStateException(UPDATING_COUNTER_EXCEPTION_MESSAGE);
   }
 
-  private void createCounterStartingAt(DynamoDbClient client) {
+  /**
+   * Creates the counter unless another request has created it in the meantime.
+   *
+   * @return true if this call created the counter, false if it already existed.
+   */
+  private boolean createCounterIfMissing() {
     Map<String, AttributeValue> item = new HashMap<>(CounterDao.primaryKey());
-    item.put(COLUMN_NAME, AttributeValue.fromN(String.valueOf(10_000_000)));
+    item.put(COLUMN_NAME, AttributeValue.fromN(String.valueOf(INITIAL_VALUE)));
 
     var putItemRequest =
-        Put.builder()
+        PutItemRequest.builder()
             .tableName(tableName)
             .item(item)
             .conditionExpression(keyNotExistsCondition())
             .build();
-
-    client.transactWriteItems(
-        TransactWriteItemsRequest.builder()
-            .transactItems(TransactWriteItem.builder().put(putItemRequest).build())
-            .build());
+    try {
+      client.putItem(putItemRequest);
+      return true;
+    } catch (ConditionalCheckFailedException exception) {
+      return false;
+    }
   }
 
   private static String keyNotExistsCondition() {
