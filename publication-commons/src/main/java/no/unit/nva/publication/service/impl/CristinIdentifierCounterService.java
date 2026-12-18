@@ -17,7 +17,6 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
-import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactionConflictException;
 import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
@@ -83,19 +82,6 @@ public class CristinIdentifierCounterService implements CounterService {
     var updateItemResponse = client.updateItem(updateItemRequest);
     var updatedCount = updateItemResponse.attributes().get(COLUMN_NAME);
     return CounterDao.fromValue(Integer.parseInt(updatedCount.n()));
-  }
-
-  public CounterDao fetchCount(DynamoDbClient client) {
-    var getItemRequest =
-        GetItemRequest.builder()
-            .tableName(tableName)
-            .key(CounterDao.primaryKey())
-            .projectionExpression("#ctr")
-            .expressionAttributeNames(Map.of("#ctr", COLUMN_NAME))
-            .build();
-
-    var counter = client.getItem(getItemRequest);
-    return CounterDao.fromGetItemResponse(counter).orElseThrow();
   }
 
   /**
