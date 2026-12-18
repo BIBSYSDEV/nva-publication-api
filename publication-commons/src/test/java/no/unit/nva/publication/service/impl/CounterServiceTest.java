@@ -34,9 +34,8 @@ import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
-import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
-import software.amazon.awssdk.services.dynamodb.model.TransactionConflictException;
 import software.amazon.awssdk.services.dynamodb.model.UpdateItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.UpdateItemResponse;
 
@@ -113,14 +112,14 @@ class CounterServiceTest extends ResourcesLocalTest {
   }
 
   @Test
-  void shouldNotCreateCounterWhenCounterIsBusy() {
+  void shouldNotCreateCounterWhenIncrementFailsForOtherReasons() {
     var mockedClient = mock(DynamoDbClient.class);
-    when(mockedClient.updateItem(any(UpdateItemRequest.class))).thenThrow(transactionConflict());
+    when(mockedClient.updateItem(any(UpdateItemRequest.class)))
+        .thenThrow(DynamoDbException.builder().message("Something else").build());
     var service = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME);
 
-    assertThrows(TransactionConflictException.class, service::next);
+    assertThrows(DynamoDbException.class, service::next);
     verify(mockedClient, never()).putItem(any(PutItemRequest.class));
-    verify(mockedClient, never()).transactWriteItems(any(TransactWriteItemsRequest.class));
   }
 
   @Test
@@ -147,12 +146,6 @@ class CounterServiceTest extends ResourcesLocalTest {
 
     assertThat(additionalIdentifiers, hasSize(1));
     assertEquals(peristedResource.getCristinIdentifier().orElseThrow(), existingCristinIdentifier);
-  }
-
-  private static TransactionConflictException transactionConflict() {
-    return TransactionConflictException.builder()
-        .message("Transaction is ongoing for the item")
-        .build();
   }
 
   private static ConditionalCheckFailedException conditionalCheckFailed() {
