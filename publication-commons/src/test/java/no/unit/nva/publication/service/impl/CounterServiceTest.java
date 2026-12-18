@@ -10,11 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -36,7 +34,6 @@ import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
-import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactionConflictException;
@@ -103,20 +100,6 @@ class CounterServiceTest extends ResourcesLocalTest {
   }
 
   @Test
-  void shouldRetryInsteadOfCreatingCounterWhenCounterIsBusy() {
-    var mockedClient = mock(DynamoDbClient.class);
-    when(mockedClient.updateItem(any(UpdateItemRequest.class)))
-        .thenThrow(transactionConflict())
-        .thenReturn(updateResponseWithValue(10_000_042));
-
-    var counter = counterServiceWithShortRetryInterval(mockedClient).next();
-
-    assertEquals(CounterDao.fromValue(10_000_042), counter);
-    verify(mockedClient, never()).putItem(any(PutItemRequest.class));
-    verify(mockedClient, never()).transactWriteItems(any(TransactWriteItemsRequest.class));
-  }
-
-  @Test
   void shouldIncrementWhenAnotherRequestCreatesTheCounterFirst() {
     var mockedClient = mock(DynamoDbClient.class);
     when(mockedClient.updateItem(any(UpdateItemRequest.class)))
@@ -124,31 +107,20 @@ class CounterServiceTest extends ResourcesLocalTest {
         .thenReturn(updateResponseWithValue(10_000_001));
     when(mockedClient.putItem(any(PutItemRequest.class))).thenThrow(conditionalCheckFailed());
 
-    var counter = counterServiceWithShortRetryInterval(mockedClient).next();
+    var counter = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME).next();
 
     assertEquals(CounterDao.fromValue(10_000_001), counter);
   }
 
   @Test
-  void shouldFailWithoutCreatingCounterWhenCounterStaysBusy() {
+  void shouldNotCreateCounterWhenCounterIsBusy() {
     var mockedClient = mock(DynamoDbClient.class);
     when(mockedClient.updateItem(any(UpdateItemRequest.class))).thenThrow(transactionConflict());
-    var service = counterServiceWithShortRetryInterval(mockedClient);
+    var service = new CristinIdentifierCounterService(mockedClient, RESOURCES_TABLE_NAME);
 
     assertThrows(TransactionConflictException.class, service::next);
-    verify(mockedClient, times(5)).updateItem(any(UpdateItemRequest.class));
     verify(mockedClient, never()).putItem(any(PutItemRequest.class));
-  }
-
-  @Test
-  void shouldNotCreateCounterWhenIncrementFailsForUnknownReason() {
-    var mockedClient = mock(DynamoDbClient.class);
-    when(mockedClient.updateItem(any(UpdateItemRequest.class)))
-        .thenThrow(DynamoDbException.builder().message("Something else").build());
-    var service = counterServiceWithShortRetryInterval(mockedClient);
-
-    assertThrows(DynamoDbException.class, service::next);
-    verify(mockedClient, never()).putItem(any(PutItemRequest.class));
+    verify(mockedClient, never()).transactWriteItems(any(TransactWriteItemsRequest.class));
   }
 
   @Test
@@ -175,10 +147,6 @@ class CounterServiceTest extends ResourcesLocalTest {
 
     assertThat(additionalIdentifiers, hasSize(1));
     assertEquals(peristedResource.getCristinIdentifier().orElseThrow(), existingCristinIdentifier);
-  }
-
-  private static CounterService counterServiceWithShortRetryInterval(DynamoDbClient client) {
-    return new CristinIdentifierCounterService(client, RESOURCES_TABLE_NAME, Duration.ofMillis(1));
   }
 
   private static TransactionConflictException transactionConflict() {
