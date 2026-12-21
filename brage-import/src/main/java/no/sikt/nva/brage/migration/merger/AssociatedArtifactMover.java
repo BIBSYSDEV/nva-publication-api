@@ -2,6 +2,7 @@ package no.sikt.nva.brage.migration.merger;
 
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.events.S3Event;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import no.unit.nva.model.Publication;
 import no.unit.nva.model.associatedartifacts.AssociatedArtifact;
@@ -31,9 +32,11 @@ public class AssociatedArtifactMover {
   /**
    * Creates a mover that copies files from the Brage input bucket to persisted storage.
    *
-   * @param assignNewFileIdentifiers when {@code true}, each file gets a new random identifier in
-   *     NVA instead of its Brage identifier. Used when re-importing records whose files are already
-   *     attached to another publication, since a file identifier can only be used once.
+   * @param assignNewFileIdentifiers when {@code true}, each file gets an identifier derived from
+   *     its Brage identifier instead of the Brage identifier itself. Used when re-importing records
+   *     whose files are already attached to another publication, since a file identifier can only
+   *     be used once. The derived identifier is the same on every run, so importing a record twice
+   *     still fails instead of creating a duplicate publication.
    */
   public AssociatedArtifactMover(
       S3Client s3Client, S3Event s3Event, Context context, boolean assignNewFileIdentifiers) {
@@ -63,7 +66,7 @@ public class AssociatedArtifactMover {
     try {
       if (associatedArtifact instanceof File file) {
         var sourceKey = file.getIdentifier().toString();
-        var identifier = assignNewFileIdentifiers ? UUID.randomUUID() : file.getIdentifier();
+        var identifier = createIdentifier(file);
 
         S3MultipartCopier.fromSourceKey(getObjectKeyPath() + sourceKey)
             .sourceBucket(getSourceBucket())
@@ -79,6 +82,12 @@ public class AssociatedArtifactMover {
       throw new AssociatedArtifactException(
           COULD_NOT_COPY_ASSOCIATED_ARTEFACT_EXCEPTION_MESSAGE + associatedArtifact, e);
     }
+  }
+
+  private UUID createIdentifier(File file) {
+    return assignNewFileIdentifiers
+        ? UUID.nameUUIDFromBytes(file.getIdentifier().toString().getBytes(StandardCharsets.UTF_8))
+        : file.getIdentifier();
   }
 
   private File extractMimeTypeAndSize(File file, UUID identifier) {

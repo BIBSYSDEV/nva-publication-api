@@ -2527,18 +2527,36 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
         new BrageEntryEventConsumer(
             s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
 
-    handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
-    var reimported =
+    var imported =
         handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
 
-    var reimportedFileIdentifiers =
-        reimported.publication().getAssociatedArtifacts().stream()
+    var importedFileIdentifiers =
+        imported.publication().getAssociatedArtifacts().stream()
             .filter(File.class::isInstance)
             .map(File.class::cast)
             .map(File::getIdentifier)
             .toList();
-    assertThat(reimportedFileIdentifiers, hasSize(brageFileIdentifiers.size()));
-    assertThat(reimportedFileIdentifiers, everyItem(is(not(in(brageFileIdentifiers)))));
+    assertThat(importedFileIdentifiers, hasSize(brageFileIdentifiers.size()));
+    assertThat(importedFileIdentifiers, everyItem(is(not(in(brageFileIdentifiers)))));
+  }
+
+  @Test
+  void shouldNotImportRecordWithFilesTwiceWhenMergingIsDisabled() throws IOException {
+    var brageRecord =
+        new NvaBrageMigrationDataGenerator.Builder()
+            .withType(TYPE_REPORT_WORKING_PAPER)
+            .withResourceContent(createResourceContent(EMBARGO_DATE))
+            .build()
+            .getBrageRecord();
+    var handlerWithMergingDisabled =
+        new BrageEntryEventConsumer(
+            s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
+
+    handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+    var reimported =
+        handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+
+    assertThat(reimported, is(nullValue()));
   }
 
   private Environment environmentWithMergingDisabled() {
