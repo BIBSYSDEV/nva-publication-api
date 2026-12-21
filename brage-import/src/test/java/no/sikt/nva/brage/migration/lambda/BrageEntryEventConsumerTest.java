@@ -32,7 +32,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -2491,6 +2493,63 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
     assertNotEquals(
         existingPublication.getIdentifier(),
         publicationRepresentation.publication().getIdentifier());
+  }
+
+  @Test
+  void shouldImportRecordAsNewPublicationWhenItsHandleIsOnMergedPublicationAndMergingIsDisabled()
+      throws IOException {
+    var handle = randomUri();
+    var mainTitle = randomString();
+    var publication = randomPublication(NonFictionMonograph.class);
+    publication.getEntityDescription().setMainTitle(mainTitle);
+    publication
+        .getEntityDescription()
+        .setPublicationDate(
+            new no.unit.nva.model.PublicationDate.Builder().withYear("2022").build());
+    publication.setAdditionalIdentifiers(
+        Set.of(new HandleIdentifier(SourceName.fromBrage(NTNU_CUSTOMER_NAME), handle)));
+    var mergedPublication =
+        resourceService.createPublicationFromImportedEntry(
+            publication, ImportSource.fromBrageArchive(randomString()));
+    var brageRecord =
+        new NvaBrageMigrationDataGenerator.Builder()
+            .withType(TYPE_BOOK)
+            .withHandle(handle)
+            .withMainTitle(mainTitle)
+            .withPublicationDate(
+                new PublicationDate(
+                    "2022", new PublicationDateNva.Builder().withYear("2022").build()))
+            .build()
+            .getBrageRecord();
+    mockSearchPublicationByHandleResponse(mergedPublication.getIdentifier(), handle);
+    var handlerWithMergingDisabled =
+        new BrageEntryEventConsumer(
+            s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
+
+    var reimported =
+        handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+
+    assertNotEquals(mergedPublication.getIdentifier(), reimported.publication().getIdentifier());
+  }
+
+  private void mockSearchPublicationByHandleResponse(SortableIdentifier identifier, URI handle) {
+    var publicationId =
+        UriWrapper.fromHost(API_HOST)
+            .addChild("publication")
+            .addChild(identifier.toString())
+            .getUri();
+    var searchUri =
+        UriWrapper.fromHost(API_HOST)
+            .addChild("search")
+            .addChild("resources")
+            .addQueryParameter(
+                "handle", URLEncoder.encode(handle.toString(), StandardCharsets.UTF_8))
+            .addQueryParameter("aggregation", "none")
+            .getUri();
+    var searchResourceApiResponse =
+        new SearchResourceApiResponse(1, List.of(new ResourceWithId(publicationId)));
+    when(uriRetriever.getRawContent(eq(searchUri), eq("application/json")))
+        .thenReturn(Optional.of(searchResourceApiResponse.toString()));
   }
 
   @Test
