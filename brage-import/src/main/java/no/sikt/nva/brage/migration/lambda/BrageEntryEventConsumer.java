@@ -77,22 +77,33 @@ public class BrageEntryEventConsumer implements RequestHandler<S3Event, Publicat
   private static final String ERROR_SAVING_BRAGE_IMPORT =
       "Error saving brage import for record with object key: ";
   private static final Logger logger = LoggerFactory.getLogger(BrageEntryEventConsumer.class);
+  private static final String API_HOST_ENV = "API_HOST";
   private final S3Client s3Client;
   private final ResourceService resourceService;
   private final UriRetriever uriRetriever;
-  private final String apiHost = new Environment().readEnv("API_HOST");
+  private final Environment environment;
+  private final String apiHost;
   private String brageRecordFile;
 
   public BrageEntryEventConsumer(
-      S3Client s3Client, ResourceService resourceService, UriRetriever uriRetriever) {
+      S3Client s3Client,
+      ResourceService resourceService,
+      UriRetriever uriRetriever,
+      Environment environment) {
     this.s3Client = s3Client;
     this.resourceService = resourceService;
     this.uriRetriever = uriRetriever;
+    this.environment = environment;
+    this.apiHost = environment.readEnv(API_HOST_ENV);
   }
 
   @JacocoGenerated
   public BrageEntryEventConsumer() {
-    this(S3Driver.defaultS3Client().build(), ResourceService.defaultService(), new UriRetriever());
+    this(
+        S3Driver.defaultS3Client().build(),
+        ResourceService.defaultService(),
+        new UriRetriever(),
+        new Environment());
   }
 
   @Override
@@ -118,11 +129,8 @@ public class BrageEntryEventConsumer implements RequestHandler<S3Event, Publicat
         .orElseGet(() -> createNewPublication(publicationRepresentation, s3Event));
   }
 
-  private static boolean mergingDisabled() {
-    return new Environment()
-        .readEnvOpt(DISABLE_MERGING_ENV)
-        .map(Boolean::parseBoolean)
-        .orElse(false);
+  private boolean mergingDisabled() {
+    return environment.readEnvOpt(DISABLE_MERGING_ENV).map(Boolean::parseBoolean).orElse(false);
   }
 
   private Optional<PublicationForUpdate> findExistingPublication(
