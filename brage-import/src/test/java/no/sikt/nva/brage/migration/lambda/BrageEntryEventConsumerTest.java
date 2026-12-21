@@ -268,7 +268,8 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
     this.s3Client = new ExtendedFakeS3Client();
     this.s3Driver = new S3Driver(s3Client, INPUT_BUCKET_NAME);
     mockSingleHitSearchApiResponse(SortableIdentifier.next(), 502);
-    this.handler = new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever);
+    this.handler =
+        new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever, new Environment());
   }
 
   @Test
@@ -1611,7 +1612,8 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
       throws IOException {
     var fakeResourceServiceThrowingException = new FakeResourceServiceThrowingException(client);
     this.handler =
-        new BrageEntryEventConsumer(s3Client, fakeResourceServiceThrowingException, uriRetriever);
+        new BrageEntryEventConsumer(
+            s3Client, fakeResourceServiceThrowingException, uriRetriever, new Environment());
     var nvaBrageMigrationDataGenerator =
         new NvaBrageMigrationDataGenerator.Builder()
             .withPublishedDate(null)
@@ -1628,7 +1630,8 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
   void shouldStoreExceptionIfItCannotCopyAssociatedArtifacts() throws IOException {
     this.s3Client = new FakeS3ClientThrowingExceptionWhenCopying();
     this.s3Driver = new S3Driver(s3Client, INPUT_BUCKET_NAME);
-    this.handler = new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever);
+    this.handler =
+        new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever, new Environment());
     var brageGenerator =
         new NvaBrageMigrationDataGenerator.Builder()
             .withPublishedDate(null)
@@ -1691,7 +1694,8 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
   @Test
   void shouldSaveErrorReportInS3ContainingTheOriginalInputData() throws IOException {
     resourceService = new FakeResourceServiceThrowingException(client);
-    this.handler = new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever);
+    this.handler =
+        new BrageEntryEventConsumer(s3Client, resourceService, uriRetriever, new Environment());
     var nvaBrageMigrationDataGenerator =
         new NvaBrageMigrationDataGenerator.Builder()
             .withPublishedDate(null)
@@ -2469,6 +2473,31 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
     assertNotEquals(
         existingPublication.getResourceOwner().getOwnerAffiliation(), resourceEvent.institution());
     assertEquals(HARDCODED_NTNU_CRISTIN_ID, resourceEvent.institution());
+  }
+
+  @Test
+  void shouldCreateNewPublicationWithoutMergingWhenMergingIsDisabled() throws IOException {
+    var generator = generateBrageRecordAndPersistDuplicate(new Lecture(), TYPE_CONFERENCE_REPORT);
+    var existingPublication = generator.getExistingPublication();
+    var brageRecord = generator.getGeneratorBuilder().build().getBrageRecord();
+    mockSingleHitSearchApiResponse(existingPublication.getIdentifier(), 200);
+    var handlerWithMergingDisabled =
+        new BrageEntryEventConsumer(
+            s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
+
+    var publicationRepresentation =
+        handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+
+    assertNotEquals(
+        existingPublication.getIdentifier(),
+        publicationRepresentation.publication().getIdentifier());
+  }
+
+  private Environment environmentWithMergingDisabled() {
+    var environment = mock(Environment.class);
+    when(environment.readEnv("API_HOST")).thenReturn(API_HOST);
+    when(environment.readEnvOpt(DISABLE_MERGING_ENV)).thenReturn(Optional.of("true"));
+    return environment;
   }
 
   @DisplayName(
