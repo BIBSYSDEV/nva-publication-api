@@ -2493,6 +2493,37 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
         publicationRepresentation.publication().getIdentifier());
   }
 
+  @Test
+  void shouldGiveFilesNewIdentifiersWhenMergingIsDisabled() throws IOException {
+    var brageRecord =
+        new NvaBrageMigrationDataGenerator.Builder()
+            .withType(TYPE_REPORT_WORKING_PAPER)
+            .withResourceContent(createResourceContent(EMBARGO_DATE))
+            .build()
+            .getBrageRecord();
+    var brageFileIdentifiers =
+        brageRecord.getContentBundle().getContentFiles().stream()
+            .map(ContentFile::getIdentifier)
+            .toList();
+    var handlerWithMergingDisabled =
+        new BrageEntryEventConsumer(
+            s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
+
+    // The second import used to fail: the files were already stored with their Brage identifiers.
+    handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+    var reimported =
+        handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
+
+    var reimportedFileIdentifiers =
+        reimported.publication().getAssociatedArtifacts().stream()
+            .filter(File.class::isInstance)
+            .map(File.class::cast)
+            .map(File::getIdentifier)
+            .toList();
+    assertThat(reimportedFileIdentifiers, hasSize(brageFileIdentifiers.size()));
+    assertThat(reimportedFileIdentifiers, everyItem(is(not(in(brageFileIdentifiers)))));
+  }
+
   private Environment environmentWithMergingDisabled() {
     var environment = mock(Environment.class);
     when(environment.readEnv("API_HOST")).thenReturn(API_HOST);

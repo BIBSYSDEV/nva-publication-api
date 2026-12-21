@@ -481,7 +481,10 @@ public class BrageEntryEventConsumer implements RequestHandler<S3Event, Publicat
 
   private PublicationRepresentation pushAssociatedFilesToPersistedStorage(
       PublicationRepresentation publicationRepresentation, S3Event s3Event, Context context) {
-    var associatedArtifactMover = new AssociatedArtifactMover(s3Client, s3Event, context);
+    // With merging disabled, records are re-imported while their files are still attached to the
+    // old publication, so the files need new identifiers.
+    var associatedArtifactMover =
+        new AssociatedArtifactMover(s3Client, s3Event, context, mergingDisabled());
     associatedArtifactMover.pushAssociatedArtifactsToPersistedStorage(
         publicationRepresentation.publication());
     return publicationRepresentation;
