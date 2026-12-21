@@ -1270,7 +1270,7 @@ Resources:
           TABLE_NAME: !Ref NvaResourcesTable
           NVA_PERSISTED_STORAGE_BUCKET_NAME: !Ref ResourceStorageBucketName
           DOMAIN_NAME: !Ref ApiDomain
-          BRAGE_IMPORT_DISABLE_MERGING: "true"
+          BRAGE_IMPORT_DISABLE_MERGING: "false"
       Events:
         BrageMigrationEvent:
           Type: S3
