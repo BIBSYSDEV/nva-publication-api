@@ -2496,32 +2496,11 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
   }
 
   @Test
-  void shouldImportRecordAsNewPublicationWhenItsHandleIsOnMergedPublicationAndMergingIsDisabled()
+  void shouldImportRecordAsNewPublicationWhenItsFileIsOnMergedPublicationAndMergingIsDisabled()
       throws IOException {
-    var handle = randomUri();
-    var mainTitle = randomString();
-    var publication = randomPublication(NonFictionMonograph.class);
-    publication.getEntityDescription().setMainTitle(mainTitle);
-    publication
-        .getEntityDescription()
-        .setPublicationDate(
-            new no.unit.nva.model.PublicationDate.Builder().withYear("2022").build());
-    publication.setAdditionalIdentifiers(
-        Set.of(new HandleIdentifier(SourceName.fromBrage(NTNU_CUSTOMER_NAME), handle)));
-    var mergedPublication =
-        resourceService.createPublicationFromImportedEntry(
-            publication, ImportSource.fromBrageArchive(randomString()));
-    var brageRecord =
-        new NvaBrageMigrationDataGenerator.Builder()
-            .withType(TYPE_BOOK)
-            .withHandle(handle)
-            .withMainTitle(mainTitle)
-            .withPublicationDate(
-                new PublicationDate(
-                    "2022", new PublicationDateNva.Builder().withYear("2022").build()))
-            .build()
-            .getBrageRecord();
-    mockSearchPublicationByHandleResponse(mergedPublication.getIdentifier(), handle);
+    var brageRecord = buildGeneratorForRecord().getBrageRecord();
+    var mergedPublication = persistPublicationMergedWithRecord(brageRecord);
+    mockSearchPublicationByHandleResponse(mergedPublication.getIdentifier(), brageRecord.getId());
     var handlerWithMergingDisabled =
         new BrageEntryEventConsumer(
             s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
@@ -2530,26 +2509,6 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
         handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
 
     assertNotEquals(mergedPublication.getIdentifier(), reimported.publication().getIdentifier());
-  }
-
-  private void mockSearchPublicationByHandleResponse(SortableIdentifier identifier, URI handle) {
-    var publicationId =
-        UriWrapper.fromHost(API_HOST)
-            .addChild("publication")
-            .addChild(identifier.toString())
-            .getUri();
-    var searchUri =
-        UriWrapper.fromHost(API_HOST)
-            .addChild("search")
-            .addChild("resources")
-            .addQueryParameter(
-                "handle", URLEncoder.encode(handle.toString(), StandardCharsets.UTF_8))
-            .addQueryParameter("aggregation", "none")
-            .getUri();
-    var searchResourceApiResponse =
-        new SearchResourceApiResponse(1, List.of(new ResourceWithId(publicationId)));
-    when(uriRetriever.getRawContent(eq(searchUri), eq("application/json")))
-        .thenReturn(Optional.of(searchResourceApiResponse.toString()));
   }
 
   @Test
@@ -2568,7 +2527,6 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
         new BrageEntryEventConsumer(
             s3Client, resourceService, uriRetriever, environmentWithMergingDisabled());
 
-    // The second import used to fail: the files were already stored with their Brage identifiers.
     handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
     var reimported =
         handlerWithMergingDisabled.handleRequest(createNewBrageRecordEvent(brageRecord), CONTEXT);
@@ -3059,6 +3017,35 @@ public class BrageEntryEventConsumerTest extends ResourcesLocalTest {
     when(response.statusCode()).thenReturn(HttpStatus.SC_OK);
     when(response.body()).thenReturn(searchResourceApiResponse.toString());
     when(this.uriRetriever.fetchResponse(any(), any())).thenReturn(Optional.of(response));
+  }
+
+  private Publication persistPublicationMergedWithRecord(Record brageRecord) {
+    var publication = publicationThatMatchesRecord(brageRecord);
+    publication.setAdditionalIdentifiers(
+        Set.of(
+            new HandleIdentifier(SourceName.fromBrage(NTNU_CUSTOMER_NAME), brageRecord.getId())));
+    return resourceService.createPublicationFromImportedEntry(
+        publication, ImportSource.fromBrageArchive(randomString()));
+  }
+
+  private void mockSearchPublicationByHandleResponse(SortableIdentifier identifier, URI handle) {
+    var publicationId =
+        UriWrapper.fromHost(API_HOST)
+            .addChild("publication")
+            .addChild(identifier.toString())
+            .getUri();
+    var searchUri =
+        UriWrapper.fromHost(API_HOST)
+            .addChild("search")
+            .addChild("resources")
+            .addQueryParameter(
+                "handle", URLEncoder.encode(handle.toString(), StandardCharsets.UTF_8))
+            .addQueryParameter("aggregation", "none")
+            .getUri();
+    var searchResourceApiResponse =
+        new SearchResourceApiResponse(1, List.of(new ResourceWithId(publicationId)));
+    when(uriRetriever.getRawContent(eq(searchUri), eq("application/json")))
+        .thenReturn(Optional.of(searchResourceApiResponse.toString()));
   }
 
   private void mockSearchPublicationByIsbnResponse(SortableIdentifier identifier, String isbn) {
